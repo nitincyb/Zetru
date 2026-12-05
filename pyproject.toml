@@ -41,4 +41,5 @@ line-length = 120
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+python_files = ["test_*.py", "a_*.py", "b_*.py", "c_*.py"]
 filterwarnings = ["ignore::DeprecationWarning:agentdojo.*", "ignore::pydantic.PydanticDeprecatedSince20"]

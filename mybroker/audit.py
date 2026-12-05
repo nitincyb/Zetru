@@ -157,7 +157,9 @@ def _load_known_tokens() -> tuple[str, ...]:
                 found = tuple(
                     str(info["dev_token"]).strip()
                     for info in data.values()
-                    if isinstance(info, dict) and isinstance(info.get("dev_token"), str) and len(info["dev_token"].strip()) >= 4
+                    if isinstance(info, dict)
+                    and isinstance(info.get("dev_token"), str)
+                    and len(info["dev_token"].strip()) >= 4
                 )
                 _CATALOG_TOKEN_CACHE[agents_file] = (mtime, found)
                 tokens.extend(found)

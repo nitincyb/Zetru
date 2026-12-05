@@ -112,9 +112,7 @@ def validate_policy(data: Any) -> dict[str, Any]:
     t_step = _require_number(thresholds.get("step_up"), "thresholds.step_up")
     t_blk = _require_number(thresholds.get("block"), "thresholds.block")
     if not (t_mon <= t_step <= t_blk):
-        raise PolicyValidationError(
-            f"thresholds must satisfy monitor <= step_up <= block ({t_mon}, {t_step}, {t_blk})"
-        )
+        raise PolicyValidationError(f"thresholds must satisfy monitor <= step_up <= block ({t_mon}, {t_step}, {t_blk})")
 
     egress = _require_dict(root["egress"], "egress")
     if "corporate_domains" not in egress:
@@ -150,9 +148,7 @@ def validate_policy(data: Any) -> dict[str, Any]:
                 raise PolicyValidationError(f"agents.{agent_id}.arg_rules keys must be tool names")
             rule_cfg = _require_dict(rule, f"agents.{agent_id}.arg_rules.{tool_name}")
             if "forbid_values" in rule_cfg and not isinstance(rule_cfg["forbid_values"], list):
-                raise PolicyValidationError(
-                    f"agents.{agent_id}.arg_rules.{tool_name}.forbid_values must be a list"
-                )
+                raise PolicyValidationError(f"agents.{agent_id}.arg_rules.{tool_name}.forbid_values must be a list")
             if "allowed_domains" in rule_cfg:
                 _require_str_list(
                     rule_cfg["allowed_domains"], f"agents.{agent_id}.arg_rules.{tool_name}.allowed_domains"
@@ -164,15 +160,11 @@ def validate_policy(data: Any) -> dict[str, Any]:
             raise PolicyValidationError(f"resource_overrides key must be a non-empty string, got {rid!r}")
         ov_cfg = _require_dict(ov, f"resource_overrides.{rid}")
         if "allowed_agents" not in ov_cfg and "classification" not in ov_cfg:
-            raise PolicyValidationError(
-                f"resource_overrides.{rid} must specify 'allowed_agents' or 'classification'"
-            )
+            raise PolicyValidationError(f"resource_overrides.{rid} must specify 'allowed_agents' or 'classification'")
         if "allowed_agents" in ov_cfg:
             _require_str_list(ov_cfg["allowed_agents"], f"resource_overrides.{rid}.allowed_agents")
         if "classification" in ov_cfg and ov_cfg["classification"] not in CLASSES:
-            raise PolicyValidationError(
-                f"resource_overrides.{rid}.classification must be one of {CLASSES}"
-            )
+            raise PolicyValidationError(f"resource_overrides.{rid}.classification must be one of {CLASSES}")
 
     hard_rules = _require_dict(root["hard_rules"], "hard_rules")
     for rule_name in REQUIRED_HARD_RULES:

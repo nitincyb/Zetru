@@ -107,9 +107,7 @@ def verify_log(log_path: Path) -> VerifyResult:
                     False, len(records), rec_seq, "inserted", f"unexpected/duplicate seq={rec_seq} at position {idx}"
                 )
             if rec_seq > idx:
-                return VerifyResult(
-                    False, len(records), idx, "deleted", f"missing seq={idx} (found seq={rec_seq})"
-                )
+                return VerifyResult(False, len(records), idx, "deleted", f"missing seq={idx} (found seq={rec_seq})")
             return VerifyResult(False, len(records), idx, "reordered", f"expected seq={idx}, got seq={rec_seq}")
 
         if rec.get("prev_hash") != prev_hash:
