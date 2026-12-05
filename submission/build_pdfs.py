@@ -17,8 +17,16 @@ HERE = Path(__file__).resolve().parent
 INK = colors.HexColor("#163648")
 BODY = ParagraphStyle("Body", fontName="Helvetica", fontSize=11, leading=15, spaceAfter=7)
 TITLE = ParagraphStyle("Title", parent=BODY, fontName="Helvetica-Bold", fontSize=23, leading=28, spaceAfter=12)
-HEADING = ParagraphStyle("Heading", parent=BODY, fontName="Helvetica-Bold", fontSize=14,
-                         leading=18, textColor=INK, spaceBefore=6, keepWithNext=True)
+HEADING = ParagraphStyle(
+    "Heading",
+    parent=BODY,
+    fontName="Helvetica-Bold",
+    fontSize=14,
+    leading=18,
+    textColor=INK,
+    spaceBefore=6,
+    keepWithNext=True,
+)
 
 
 def make_table(lines):
@@ -29,11 +37,15 @@ def make_table(lines):
             continue
         rows.append([Paragraph(escape(cell), BODY) for cell in cells])
     table = Table(rows, colWidths=[135, 95, A4[0] - 326], repeatRows=1, hAlign="LEFT")
-    table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#DDECF0")),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LINEBELOW", (0, 0), (-1, -1), 0.35, colors.lightgrey),
-    ]))
+    table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#DDECF0")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LINEBELOW", (0, 0), (-1, -1), 0.35, colors.lightgrey),
+            ]
+        )
+    )
     return table
 
 
@@ -50,8 +62,15 @@ def build(stem):
         else:
             story.append(Paragraph(escape(block), BODY))
     path = HERE / f"{stem}.pdf"
-    doc = SimpleDocTemplate(str(path), pagesize=A4, leftMargin=42, rightMargin=42,
-                            topMargin=42, bottomMargin=42, title=source.splitlines()[0][2:])
+    doc = SimpleDocTemplate(
+        str(path),
+        pagesize=A4,
+        leftMargin=42,
+        rightMargin=42,
+        topMargin=42,
+        bottomMargin=42,
+        title=source.splitlines()[0][2:],
+    )
     doc.build(story)
     with pdfplumber.open(path) as pdf:
         if not 1 <= len(pdf.pages) <= 5:
