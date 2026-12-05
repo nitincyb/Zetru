@@ -1,0 +1,33 @@
+sequenceDiagram
+    box Agent runtime
+        participant A as Agents
+    end
+    box MCP broker
+        participant I as Identity
+        participant E as Policy engine
+    end
+    box Operator
+        participant P as Policy file
+    end
+    box Review
+        participant H as Approver
+    end
+    box Sandbox
+        participant T as Tool server
+    end
+    box Evidence
+        participant L as Audit log
+    end
+    A->>I: Agent token, claim, run ID and arguments
+    I->>E: Verified identity and catalogued action
+    P->>E: Validated policy snapshot
+    E->>E: Role, classification and hard rules
+    E->>E: DLP, provenance and run history
+    E->>E: Risk, decision and explanation
+    E->>H: STEP_UP only: proposed action and reason
+    H->>E: Approval or denial
+    E->>T: Permitted call with broker credential
+    T->>E: Tool output
+    E->>E: Inspect injection signals and update taint
+    E->>L: Decision and observed outcome
+    E->>A: Result, decision and reason

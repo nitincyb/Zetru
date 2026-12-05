@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 819" width="1240" height="819" role="img" aria-labelledby="title desc">
+<title id="title">Acme Global broker data flow</title><desc id="desc">Seven participants grouped by trust boundary. The broker authenticates requests, evaluates policy, conditionally asks for approval, mediates the tool call, inspects results, and records the outcome.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#155f53"/></marker></defs>
+<rect width="1240" height="819" fill="white"/>
+<g font-family="Arial, sans-serif" fill="#163332">
+<text x="24" y="39" font-size="26" font-weight="bold">Tool-call lifecycle</text>
+<text x="24" y="63" font-size="15">Target integration · One row per message · Colored bands mark trust boundaries</text>
+<rect x="22" y="81" width="155" height="718" fill="#e9f1f9" opacity=".62" rx="5"/>
+<text x="99.5" y="103" text-anchor="middle" font-size="13" fill="#315650">Agent runtime</text>
+<rect x="181" y="81" width="430" height="718" fill="#dcefe9" opacity=".62" rx="5"/>
+<text x="396" y="103" text-anchor="middle" font-size="13" fill="#315650">MCP broker</text>
+<rect x="615" y="81" width="167" height="718" fill="#fff0cf" opacity=".62" rx="5"/>
+<text x="698.5" y="103" text-anchor="middle" font-size="13" fill="#315650">Operator</text>
+<rect x="786" y="81" width="142" height="718" fill="#f3eafa" opacity=".62" rx="5"/>
+<text x="857" y="103" text-anchor="middle" font-size="13" fill="#315650">Review</text>
+<rect x="932" y="81" width="145" height="718" fill="#e9f1f9" opacity=".62" rx="5"/>
+<text x="1004.5" y="103" text-anchor="middle" font-size="13" fill="#315650">Sandbox</text>
+<rect x="1081" y="81" width="137" height="718" fill="#fff0cf" opacity=".62" rx="5"/>
+<text x="1149.5" y="103" text-anchor="middle" font-size="13" fill="#315650">Evidence</text>
+<text x="94" y="132" text-anchor="middle" font-size="18" font-weight="bold">Agents</text>
+<path d="M94 140 V788" fill="none" stroke="#91aaa2" stroke-dasharray="3 5"/>
+<text x="264" y="132" text-anchor="middle" font-size="18" font-weight="bold">Identity</text>
+<path d="M264 140 V788" fill="none" stroke="#91aaa2" stroke-dasharray="3 5"/>
+<text x="473" y="132" text-anchor="middle" font-size="18" font-weight="bold">Policy engine</text>
+<path d="M473 140 V788" fill="none" stroke="#91aaa2" stroke-dasharray="3 5"/>
+<text x="707" y="132" text-anchor="middle" font-size="18" font-weight="bold">Policy file</text>
+<path d="M707 140 V788" fill="none" stroke="#91aaa2" stroke-dasharray="3 5"/>
+<text x="855" y="132" text-anchor="middle" font-size="18" font-weight="bold">Approver</text>
+<path d="M855 140 V788" fill="none" stroke="#91aaa2" stroke-dasharray="3 5"/>
+<text x="1004" y="132" text-anchor="middle" font-size="18" font-weight="bold">Tool server</text>
+<path d="M1004 140 V788" fill="none" stroke="#91aaa2" stroke-dasharray="3 5"/>
+<text x="1155" y="132" text-anchor="middle" font-size="18" font-weight="bold">Audit log</text>
+<path d="M1155 140 V788" fill="none" stroke="#91aaa2" stroke-dasharray="3 5"/>
+<path d="M94 176 H262" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="179" y="169" text-anchor="middle" font-size="14" fill="#172f2d">Agent token, claim, run ID and arguments</text>
+<path d="M264 226 H471" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="368.5" y="219" text-anchor="middle" font-size="14" fill="#172f2d">Verified identity and catalogued action</text>
+<path d="M707 276 H475" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="590" y="269" text-anchor="middle" font-size="14" fill="#172f2d">Validated policy snapshot</text>
+<path d="M473 314 h43 v16 H475" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="528" y="326" text-anchor="start" font-size="14" fill="#172f2d">Role, classification and hard rules</text>
+<path d="M473 364 h43 v16 H475" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="528" y="376" text-anchor="start" font-size="14" fill="#172f2d">DLP, provenance and run history</text>
+<path d="M473 414 h43 v16 H475" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="528" y="426" text-anchor="start" font-size="14" fill="#172f2d">Risk, decision and explanation</text>
+<path d="M473 476 H853" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="664" y="469" text-anchor="middle" font-size="14" fill="#172f2d">STEP_UP only: proposed action and reason</text>
+<path d="M855 526 H475" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="664" y="519" text-anchor="middle" font-size="14" fill="#172f2d">Approval or denial</text>
+<path d="M473 576 H1002" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="738.5" y="569" text-anchor="middle" font-size="14" fill="#172f2d">Permitted call with broker credential</text>
+<path d="M1004 626 H475" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="738.5" y="619" text-anchor="middle" font-size="14" fill="#172f2d">Tool output</text>
+<path d="M473 664 h43 v16 H475" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="528" y="676" text-anchor="start" font-size="14" fill="#172f2d">Inspect injection signals and update taint</text>
+<path d="M473 726 H1153" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="814" y="719" text-anchor="middle" font-size="14" fill="#172f2d">Decision and observed outcome</text>
+<path d="M473 776 H96" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
+<text x="283.5" y="769" text-anchor="middle" font-size="14" fill="#172f2d">Result, decision and reason</text>
+</g></svg>
