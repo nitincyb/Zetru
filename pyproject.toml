@@ -10,15 +10,21 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "agentdojo==0.1.35",
+    "cryptography>=50.0.2",
     "mcp==2.3.0",
+    "pyyaml>=6.0.3",
 ]
 
 [project.scripts]
 sentinel = "sentinel_sandbox.cli:main"
+mybroker-audit = "mybroker.audit_cli:main"
 
 [build-system]
-requires = ["uv_build>=0.11.19,<0.12.0"]
-build-backend = "uv_build"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sentinel_sandbox", "mybroker"]
 
 [dependency-groups]
 dev = [
@@ -35,4 +41,5 @@ line-length = 120
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+python_files = ["test_*.py", "a_*.py", "b_*.py", "c_*.py"]
 filterwarnings = ["ignore::DeprecationWarning:agentdojo.*", "ignore::pydantic.PydanticDeprecatedSince20"]
