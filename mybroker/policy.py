@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-import os
-import threading
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
-import yaml
-
+from mybroker.audit import get_audit
 from mybroker.engine import evaluate, inspect_output
 from mybroker.engine.classify import resolve_resource_info
+from mybroker.policy_store import get_policy
 from sentinel_sandbox.broker_kit import Decision, Inspection, ToolCall
 
 _SECRET_KEY_FRAGMENTS = ("token", "secret", "password", "passwd", "authorization", "api_key", "credential")
@@ -21,47 +18,6 @@ _DEFAULT_FAILURE_MODE: dict[str, Any] = {
     "default_read_public": "open",
     "overrides": {},
 }
-
-try:
-    from mybroker.policy_store import get_policy  # type: ignore[import-not-found]
-except ImportError:  # pragma: no cover - standalone fallback when Role B module is absent
-    _FB_LOCK = threading.RLock()
-    _FB_CACHE: dict[Path, tuple[tuple[int, int] | None, dict[str, Any]]] = {}
-
-    def get_policy() -> dict[str, Any]:
-        env_file = os.environ.get("SENTINEL_POLICY_FILE", "").strip()
-        path = Path(env_file) if env_file else (Path(__file__).resolve().parent / "config" / "policy.yaml")
-        path = path.resolve()
-        with _FB_LOCK:
-            st = path.stat()
-            stat_key = (st.st_mtime_ns, st.st_size)
-            cached = _FB_CACHE.get(path)
-            if cached is not None and cached[0] == stat_key:
-                return cached[1]
-            try:
-                loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
-                if not isinstance(loaded, dict):
-                    raise TypeError("policy root must be a mapping")
-            except Exception:
-                if cached is not None:
-                    return cached[1]
-                raise
-            _FB_CACHE[path] = (stat_key, loaded)
-            return loaded
-
-
-try:
-    from mybroker.audit import get_audit  # type: ignore[import-not-found]
-except ImportError:  # pragma: no cover - standalone fallback when Role B module is absent
-
-    class _NoOpAudit:
-        def append(self, record: dict[str, Any]) -> dict[str, Any]:
-            return dict(record)
-
-    _NOOP_AUDIT = _NoOpAudit()
-
-    def get_audit() -> _NoOpAudit:
-        return _NOOP_AUDIT
 
 
 def _sanitize_args(obj: Any) -> Any:

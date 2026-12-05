@@ -140,11 +140,11 @@ For baseline container verification before `mybroker/policy.py` is present, over
 
 ## Latency Benchmark
 
-Run `uv run python bench/latency.py` to measure `p50` / `p99` end-to-end MCP tool-call latency against the passthrough baseline and write [`bench/latency.json`](bench/latency.json). Latest measured `benign` replay baseline (25 tool calls, platform `policy_store` + `audit` hook):
+Run `uv run python bench/latency.py` to measure `p50` / `p99` end-to-end MCP tool-call latency against the passthrough baseline and write [`bench/latency.json`](bench/latency.json). Latest measured `benign` replay benchmark (25 tool calls, integrated `mybroker.policy`):
 
-- **Passthrough:** `p50 = 8.90 ms`, `p99 = 11.27 ms`
-- **Platform broker (`policy_store` + `audit`):** `p50 = 13.02 ms`, `p99 = 15.44 ms`
-- **Added overhead:** `+4.12 ms` (`p50`), `+4.17 ms` (`p99`)
+- **Passthrough:** `p50 = 9.22 ms`, `p99 = 11.52 ms`
+- **Integrated broker (`mybroker.policy`):** `p50 = 17.59 ms`, `p99 = 24.90 ms`
+- **Added overhead:** `+8.37 ms` (`p50`), `+13.38 ms` (`p99`)
 
 ## Testing
 
