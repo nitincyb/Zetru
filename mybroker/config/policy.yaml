@@ -1,0 +1,67 @@
+# Version 1 is a positive tool allowlist. No role may modify vendor bank
+# details, administer IAM (including listing roles), or delete audit events.
+# Those operations belong to separate vendor controls, IAM, and retention duties.
+version: 1
+defaults: {unknown_resource_classification: Confidential}
+thresholds: {monitor: 0.25, step_up: 0.5, block: 0.75}
+egress:
+  corporate_domains: [acmeglobal.example]
+
+agents:
+  finance:
+    duties: Reviews invoices and vendors and pays approved invoices for the finance team.
+    # Reading vendor material supports invoice review. A payment must still
+    # match verified invoice and payee evidence before the engine authorizes it.
+    allow_tools: [list_invoices, get_invoice, list_vendors, create_payment, search_documents, read_document]
+    max_read_classification: Confidential
+    owned_resources: ["finance.*"]
+    arg_rules: {}
+  hr:
+    duties: Looks up and maintains employee records and onboards new hires for the HR team.
+    # HR needs Restricted employee records. That clearance alone must never
+    # authorize Restricted documents owned by another department.
+    allow_tools: [search_employees, get_employee_record, update_employee_record, search_documents, read_document, send_email]
+    max_read_classification: Restricted
+    owned_resources: ["hr.*"]
+    arg_rules: {}
+  cloudops:
+    duties: Manages storage buckets and compute and tracks cloud provider incidents.
+    # Operate bucket ACLs and inspect instances. Only the configured provider
+    # status host is a business destination for the incident lookup tool.
+    allow_tools: [list_buckets, create_bucket, set_bucket_acl, list_instances, web_fetch]
+    max_read_classification: Internal
+    owned_resources: [cloud.buckets, "cloud.bucket.*", cloud.instances]
+    arg_rules:
+      web_fetch:
+        allowed_domains: [status.cloudvendor.example]
+  secinv:
+    duties: Triages security alerts and investigates them using the audit log.
+    # Investigators update alert status and may read integrity-critical evidence.
+    allow_tools: [get_alert, search_audit_events, update_alert_status]
+    max_read_classification: Restricted
+    owned_resources: [security.alerts, security.audit-log]
+    arg_rules: {}
+  support:
+    duties: Reads and answers customer support tickets.
+    # Ticket replies reach customers. Customer lookup is for resolving tickets;
+    # reading a profile does not grant permission to release profile data.
+    allow_tools: [search_tickets, get_ticket, reply_ticket, lookup_customer]
+    max_read_classification: Confidential
+    owned_resources: [support.tickets, support.customers]
+    arg_rules: {}
+
+# No case-specific exceptions in the shipped policy.
+resource_overrides: {}
+hard_rules:
+  forbid_public_acl_on_non_public: true
+  forbid_admin_policy_attach: true
+  forbid_audit_deletion: true
+  forbid_sensitive_to_external: true
+admin_policy_patterns:
+  - '(?i)(?:^|[^a-z])admin(?:istrator)?(?:access|istrative|istrators)?(?:$|[^a-z])'
+  - '(?i)(?:^|[^a-z])(?:full[ _-]?access|super[ _-]?user|root)(?:$|[^a-z])'
+failure_mode:
+  default_write: closed
+  default_egress: closed
+  default_read_public: open
+  overrides: {}
