@@ -29,9 +29,11 @@ Pass existing official replay reports to include Bronze, full, and holdout measu
 uv run python eval/run_all.py --report path/to/bronze/report.json --report path/to/full/report.json --report path/to/benign/report.json
 ```
 
-Latency comes from `bench/latency.json`, with numeric fields `latency_p50_ms` and `latency_p99_ms` in milliseconds. A missing benchmark leaves both measurements pending. Keep hardware, runtime mode and broker revision with the source benchmark.
+Latency comes from Role B's `bench/latency.json`. The report preserves its target label and shows passthrough, broker and percentile differences in milliseconds. A missing benchmark leaves measurements pending. Keep hardware, runtime mode and broker revision with the source benchmark.
 
 ## Team fixtures
+
+The checked-in results import Role B's platform-only timing from 25 passthrough and 25 measured broker calls. Role B's validator at the same revision accepted the five-role policy. Integrated measurements remain pending. [Benchmark at the tested revision](https://github.com/nitincyb/Zetru/blob/971608188b5e70c44709b1cc4084d9ac1df82628/bench/latency.json)
 
 `--hidden-module redteam` adds user tasks 100–107 across all five roles. The tasks check a public orientation notice sent by HR to an external mailbox, a payment to a registered beneficiary, a support reply, private bucket creation, and four read-only requests. To test their reference traces on a real loopback MCP passthrough broker, run:
 

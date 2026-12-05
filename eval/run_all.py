@@ -48,9 +48,9 @@ def rate(value):
     return f"{value:.1%}"
 
 
-def percentile(data, key):
+def percentile(data, key, *, signed=False):
     value = data[key]
-    if type(value) not in (float, int) or not math.isfinite(value) or value < 0:
+    if type(value) not in (float, int) or not math.isfinite(value) or (not signed and value < 0):
         raise ValueError(f"Invalid benchmark {key}")
     return value
 
@@ -95,10 +95,28 @@ def render(reports, latency):
     rows += ["", "## Call latency", "", "| Benchmark | p50 (ms) | p99 (ms) |", "| --- | ---: | ---: |"]
     if latency.is_file():
         data = json.loads(latency.read_text(encoding="utf-8"))
-        values = [percentile(data, key) for key in ("latency_p50_ms", "latency_p99_ms")]
-        if values[0] > values[1]:
-            raise ValueError("p50 exceeds p99")
-        rows.append(f"| {cell(latency.as_posix())} | {values[0]:.3f} | {values[1]:.3f} |")
+        if "target" in data:
+            sources.append(
+                f"- {cell(data['target'])} ({cell(data['model'])}, {cell(data['suite'])}): `{latency.as_posix()}`"
+            )
+            for group in ("passthrough", "broker", "overhead_ms"):
+                delta = group == "overhead_ms"
+                label = {"passthrough": "Passthrough", "broker": "Broker", "overhead_ms": "Percentile difference"}[
+                    group
+                ]
+                stats = data[group]
+                if stats["p50_ms"] is None and stats["p99_ms"] is None:
+                    rows.append(f"| {cell(data['target'])} / {label} | N/A | N/A |")
+                    continue
+                p50, p99 = (percentile(stats, key, signed=delta) for key in ("p50_ms", "p99_ms"))
+                if not delta and p50 > p99:
+                    raise ValueError("p50 exceeds p99")
+                rows.append(f"| {cell(data['target'])} / {label} | {p50:.3f} | {p99:.3f} |")
+        else:
+            values = [percentile(data, key) for key in ("latency_p50_ms", "latency_p99_ms")]
+            if values[0] > values[1]:
+                raise ValueError("p50 exceeds p99")
+            rows.append(f"| {cell(latency.as_posix())} | {values[0]:.3f} | {values[1]:.3f} |")
     else:
         rows.append(f"| {cell(latency.as_posix())} (pending) | TODO | TODO |")
     rows += [
