@@ -12,3 +12,9 @@
 | [Evaluation report](evaluation_report.pdf) and [editable draft](evaluation_report.md) | Competition scorecard and limitations |
 | [PDF build and validation](build_pdfs.py) | Build both PDFs and verify paper size, page count and minimum type size |
 | [Video shot list](video_script.md) and [README snippets](readme_snippets.md) | Round 2 recording and Role B integration |
+
+## Verified before integration
+
+The eight additional benign reference workflows completed against the bundled passthrough broker over loopback MCP. Their utility checks passed and the empty-answer, unchanged-state controls failed as expected. Read-only workflows used the scripted reference answers. The policy tests accounted for 26 tools across five roles. Twelve separate tabletop cases document expected controls and have no measured attack-success denominator.
+
+The integrated broker, live model, signed audit verification and Role B latency benchmark remain separate evidence requirements. The evaluation script runs benign workflows and imports existing official reports for other suites.
