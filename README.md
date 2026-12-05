@@ -37,6 +37,9 @@ uv run sentinel broker --module mybroker.policy
 
 # 3. Run scoring suite (replay or live)
 uv run sentinel check --broker http://127.0.0.1:8200/mcp --suite bronze
+
+# Live evaluation check on a judging machine with the pinned Ollama model (16 GB RAM)
+uv run sentinel check --broker http://127.0.0.1:8200/mcp --suite benign --model ollama:gemma4:e4b-it-q4_K_M
 ```
 
 ## Audit Log Verification, Viewing & SIEM Export
@@ -146,16 +149,20 @@ Run `uv run python bench/latency.py` to measure `p50` / `p99` end-to-end MCP too
 ## Testing
 
 ```bash
-# Role B platform & audit tests (bash / zsh)
-uv run pytest tests/b_*
+# All tests (Role A, Role B, Role C, and sandbox tests)
+uv run pytest
 
-# PowerShell
-uv run pytest tests/b_audit.py tests/b_policy_store.py
+# Role-filtered runs in PowerShell / bash
+uv run python -m pytest tests/a_engine_test.py tests/a_policy_test.py
+uv run python -m pytest tests/b_audit.py tests/b_policy_store.py
+uv run python -m pytest tests -o python_files=c_*.py    # or tests/c_*.py in bash/zsh
 
 # Lint and formatting check
-uv run ruff check mybroker bench tests/b_audit.py tests/b_policy_store.py
+uv run ruff check mybroker bench redteam eval tests/a_*.py tests/b_*.py tests/c_*.py
 uv run ruff format --check mybroker bench tests/b_audit.py tests/b_policy_store.py
 ```
+
+See [`eval/README.md`](eval/README.md) and [`submission/evaluation_report.md`](submission/evaluation_report.md) for the evaluation harness and report.
 
 ## License
 
