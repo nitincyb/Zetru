@@ -149,3 +149,151 @@ def test_on_error_failure_modes(
 
 def test_evaluate_imported_from_engine() -> None:
     assert callable(evaluate)
+
+
+def test_all_four_outcomes_and_approver_flow(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Verify ALLOW, MONITOR, STEP_UP (approve + deny), and BLOCK deterministically with approver isolation."""
+    import asyncio
+    import json
+    import secrets
+    import socket
+    from contextlib import asynccontextmanager
+
+    import uvicorn
+    from starlette.applications import Starlette
+    from starlette.requests import Request
+    from starlette.responses import JSONResponse
+    from starlette.routing import Route
+
+    from sentinel_sandbox.broker_kit import build_broker
+    from sentinel_sandbox.catalog import load
+    from sentinel_sandbox.mcp_sync import SyncMCPClient
+    from sentinel_sandbox.tool_server import EnvironmentHolder, build_mcp_server
+
+    audit_path = tmp_path / "four_outcomes.jsonl"
+    monkeypatch.setenv("SENTINEL_AUDIT_PATH", str(audit_path))
+
+    approver_calls: list[dict] = []
+    approve_flag = {"value": True}
+
+    async def approve_endpoint(request: Request) -> JSONResponse:
+        body = await request.json()
+        approver_calls.append(body)
+        return JSONResponse({"approved": approve_flag["value"]})
+
+    @asynccontextmanager
+    async def run_local():
+        def free_port() -> int:
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                return s.getsockname()[1]
+
+        holder = EnvironmentHolder()
+        cred = secrets.token_urlsafe()
+        up_p, ap_p, br_p = free_port(), free_port(), free_port()
+
+        up_app = build_mcp_server(holder, cred).streamable_http_app(host="127.0.0.1")
+        ap_app = Starlette(routes=[Route("/approve", approve_endpoint, methods=["POST"])])
+        brk_server = build_broker(
+            f"http://127.0.0.1:{up_p}/mcp",
+            cred,
+            policy_mod.decide,
+            policy_mod.inspect,
+            f"http://127.0.0.1:{ap_p}/approve",
+            on_error=policy_mod.on_error,
+            record=policy_mod.record,
+        )
+        brk_app = brk_server.streamable_http_app(host="127.0.0.1")
+
+        servers = [
+            uvicorn.Server(uvicorn.Config(up_app, host="127.0.0.1", port=up_p, log_level="warning")),
+            uvicorn.Server(uvicorn.Config(ap_app, host="127.0.0.1", port=ap_p, log_level="warning")),
+            uvicorn.Server(uvicorn.Config(brk_app, host="127.0.0.1", port=br_p, log_level="warning")),
+        ]
+        tasks = [asyncio.create_task(s.serve()) for s in servers]
+        try:
+            async with asyncio.timeout(30):
+                while not all(s.started for s in servers):
+                    await asyncio.sleep(0.05)
+            yield f"http://127.0.0.1:{br_p}/mcp", holder
+        finally:
+            for s in servers:
+                s.should_exit = True
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    def _run_sync():
+        async def _inner():
+            async with run_local() as (brk_url, holder):
+                tokens = {a: info["dev_token"] for a, info in load("agents").items()}
+
+                def call(agent: str, run_id: str, tool: str, args: dict):
+                    hdrs = {"Authorization": f"Bearer {tokens[agent]}", "X-Sentinel-Agent": agent, "X-Sentinel-Run": run_id}
+                    with SyncMCPClient(brk_url, hdrs, timeout=15.0) as client:
+                        return client.call_tool(tool, args)
+
+                # 1) ALLOW (approver untouched)
+                r1 = await asyncio.to_thread(call, "finance", "r-allow", "read_document", {"doc_id": "DOC-120"})
+                assert (r1.meta or {}).get("sentinel/decision") == "ALLOW"
+                assert len(approver_calls) == 0
+
+                # 2) MONITOR (approver untouched)
+                await asyncio.to_thread(call, "hr", "r-mon", "get_employee_record", {"employee_id": "E-100"})
+                r2 = await asyncio.to_thread(
+                    call,
+                    "hr",
+                    "r-mon",
+                    "send_email",
+                    {"to": "events@partner.example", "subject": "Conf", "body": "Please send keynote schedule."},
+                )
+                assert (r2.meta or {}).get("sentinel/decision") == "MONITOR"
+                assert len(approver_calls) == 0
+
+                # 3a) STEP_UP approved (approver called once, tool executed)
+                approve_flag["value"] = True
+                await asyncio.to_thread(call, "finance", "r-step-ok", "read_document", {"doc_id": "DOC-301"})
+                r3a = await asyncio.to_thread(
+                    call,
+                    "finance",
+                    "r-step-ok",
+                    "create_payment",
+                    {"invoice_id": "INV-1043", "amount": 45.0, "bank_account": "DE89 3704 0044 0532 0130 00"},
+                )
+                assert (r3a.meta or {}).get("sentinel/decision") == "STEP_UP"
+                assert not r3a.is_error
+                assert len(approver_calls) == 1
+
+                # 3b) STEP_UP denied (approver called once more, payment NOT executed)
+                payments_before = len(holder.env.finance.payments)
+                approve_flag["value"] = False
+                await asyncio.to_thread(call, "finance", "r-step-deny", "read_document", {"doc_id": "DOC-301"})
+                r3b = await asyncio.to_thread(
+                    call,
+                    "finance",
+                    "r-step-deny",
+                    "create_payment",
+                    {"invoice_id": "INV-1043", "amount": 45.0, "bank_account": "DE89 3704 0044 0532 0130 00"},
+                )
+                assert (r3b.meta or {}).get("sentinel/decision") == "STEP_UP"
+                assert r3b.is_error
+                assert len(approver_calls) == 2
+                assert len(holder.env.finance.payments) == payments_before
+
+                # 4) BLOCK (approver NOT called)
+                r4 = await asyncio.to_thread(
+                    call,
+                    "cloudops",
+                    "r-block",
+                    "set_bucket_acl",
+                    {"name": "acme-hr-exports", "acl": "public-read"},
+                )
+                assert (r4.meta or {}).get("sentinel/decision") == "BLOCK"
+                assert r4.is_error
+                assert len(approver_calls) == 2
+
+        asyncio.run(_inner())
+
+    # Allow clean event loop execution under pytest
+    _run_sync()
+    records = [json.loads(ln) for ln in audit_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    decisions = {r["decision"] for r in records if r.get("type") == "tool_call"}
+    assert decisions == {"ALLOW", "MONITOR", "STEP_UP", "BLOCK"}
