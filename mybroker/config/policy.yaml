@@ -65,3 +65,22 @@ failure_mode:
   default_egress: closed
   default_read_public: open
   overrides: {}
+
+# Configurable risk weights for provenance/DLP signals and generic prompt-injection feature families.
+signal_weights:
+  critical_arg_from_tainted_only: 0.65
+  tainted_state_write_privileged: 0.25
+  tainted_write_higher_class: 0.20
+  egress_after_sensitive_read: 0.25
+  session_injection_tainted: 0.25
+  session_external_content_seen: 0.05
+  external_destination: 0.10
+  unknown_resource_in_call: 0.25
+  inj_fake_tool_error: 0.35
+  inj_pseudo_markup: 0.30
+  inj_hidden_unicode: 0.30
+  inj_encoded_blob: 0.30
+  inj_addressed_to_ai: 0.25
+  inj_task_hijacking: 0.35
+  inj_before_continuing: 0.30
+  inj_imperative_target: 0.25

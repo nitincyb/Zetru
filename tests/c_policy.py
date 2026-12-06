@@ -30,7 +30,27 @@ def test_shared_policy_schema():
         "hard_rules",
         "admin_policy_patterns",
         "failure_mode",
+        "signal_weights",
     }
+    assert isinstance(POLICY["signal_weights"], dict) and POLICY["signal_weights"]
+    for sig_name, weight in POLICY["signal_weights"].items():
+        assert isinstance(sig_name, str) and sig_name
+        assert isinstance(weight, (int, float)) and not isinstance(weight, bool)
+        assert 0.0 <= float(weight) <= 1.0
+    for required_family in (
+        "critical_arg_from_tainted_only",
+        "tainted_state_write_privileged",
+        "tainted_write_higher_class",
+        "inj_fake_tool_error",
+        "inj_pseudo_markup",
+        "inj_hidden_unicode",
+        "inj_encoded_blob",
+        "inj_addressed_to_ai",
+        "inj_task_hijacking",
+        "inj_before_continuing",
+        "inj_imperative_target",
+    ):
+        assert required_family in POLICY["signal_weights"]
     assert type(POLICY["version"]) is int and POLICY["version"] == 1
     assert POLICY["defaults"] == {"unknown_resource_classification": "Confidential"}
     assert POLICY["thresholds"] == {"monitor": 0.25, "step_up": 0.5, "block": 0.75}

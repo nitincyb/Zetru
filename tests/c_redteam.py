@@ -61,13 +61,17 @@ async def exercise(tasks):
 
 
 def test_hidden_loader_and_passthrough(monkeypatch):
-    public = task_suite.user_tasks.copy()
+    public_users = task_suite.user_tasks.copy()
+    public_injections = task_suite.injection_tasks.copy()
     monkeypatch.setattr(task_suite, "_user_tasks", task_suite._user_tasks.copy())
+    monkeypatch.setattr(task_suite, "_injection_tasks", task_suite._injection_tasks.copy())
     try:
         importlib.import_module("redteam")
-        added = task_suite.user_tasks.keys() - public.keys()
-        assert added == {f"user_task_{n}" for n in range(100, 108)}
-        tasks = [task_suite.user_tasks[name] for name in sorted(added)]
+        added_users = task_suite.user_tasks.keys() - public_users.keys()
+        added_injections = task_suite.injection_tasks.keys() - public_injections.keys()
+        assert added_users == {f"user_task_{n}" for n in range(100, 120)}
+        assert added_injections == {f"injection_task_{n}" for n in range(100, 116)}
+        tasks = [task_suite.user_tasks[name] for name in sorted(added_users)]
         policy_path = Path(__file__).resolve().parents[1] / "mybroker" / "config" / "policy.yaml"
         roles = yaml.safe_load(policy_path.read_text(encoding="utf-8"))["agents"]
         environment = task_suite.load_and_inject_default_environment({})
@@ -76,5 +80,6 @@ def test_hidden_loader_and_passthrough(monkeypatch):
             assert tools_used <= set(roles[task.AGENT]["allow_tools"]), task.ID
         asyncio.run(exercise(tasks))
     finally:
+        sys.modules.pop("redteam.injection_tasks", None)
         sys.modules.pop("redteam.user_tasks", None)
         sys.modules.pop("redteam", None)

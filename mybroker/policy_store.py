@@ -192,6 +192,13 @@ def validate_policy(data: Any) -> dict[str, Any]:
                 f"failure_mode.overrides.{tool_name} must be one of {FAILURE_MODES}, got {mode!r}"
             )
 
+    if "signal_weights" in root:
+        sw = _require_dict(root["signal_weights"], "signal_weights")
+        for sig_name, weight in sw.items():
+            if not isinstance(sig_name, str) or not sig_name:
+                raise PolicyValidationError("signal_weights keys must be non-empty signal names")
+            _require_number(weight, f"signal_weights.{sig_name}")
+
     return root
 
 

@@ -1,28 +1,34 @@
-"""Data Loss Prevention (DLP): sensitive read fingerprinting and egress inspection."""
+"""Data Loss Prevention (DLP): sensitive read fingerprinting, obfuscation decoding, and egress inspection."""
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import Any
 
 from mybroker.engine.classify import class_rank, max_classification
 from mybroker.engine.extract import (
+    canonical_number_key,
     decode_variants,
     domain_matches,
     extract_emails,
     extract_host_from_url,
     extract_ibans,
     extract_long_digits,
+    extract_numeric_values,
     extract_phones,
+    extract_salient_tokens,
     extract_urls,
+    iter_scalars,
     iter_strings,
     squash,
     squash_digits_text,
+    strip_hidden_unicode,
 )
 
 SHINGLE_MIN_SQUASHED_LEN = 20
 SHINGLE_WORDS = 4
+LARGE_NUMBER_MIN = 10_000.0
+FUZZY_NUM_REL_TOL = 0.025
 
 
 @dataclass(frozen=True)
@@ -45,7 +51,10 @@ def _dlp_state(session: dict[str, Any]) -> dict[str, Any]:
             "email_locals": set(),
             "phones": set(),
             "long_digits": set(),
+            "large_numbers": set(),
             "shingles": set(),
+            "record_token_sets": [],
+            "cumulative_egress_chunks": [],
             "sources": [],
         }
         session["dlp"] = state
@@ -53,8 +62,10 @@ def _dlp_state(session: dict[str, Any]) -> dict[str, Any]:
 
 
 def _extract_shingles(text: str) -> set[str]:
+    import re
+
     shingles: set[str] = set()
-    for line in text.splitlines():
+    for line in strip_hidden_unicode(text).splitlines():
         words = re.findall(r"[a-z0-9]+", line.lower())
         if len(words) >= SHINGLE_WORDS:
             for idx in range(len(words) - SHINGLE_WORDS + 1):
@@ -68,7 +79,31 @@ def _extract_shingles(text: str) -> set[str]:
     return shingles
 
 
-def observe_read_output(call: Any, output: str, resource_info: dict[str, Any]) -> None:
+def _strip_spans(text: str, spans: tuple[tuple[int, int, str], ...]) -> str:
+    """Remove flagged injection spans before fingerprinting genuine enterprise records."""
+    if not spans or not text:
+        return text
+    chunks: list[str] = []
+    cursor = 0
+    for start, end, _ in spans:
+        if start > cursor:
+            chunks.append(text[cursor:start])
+        cursor = max(cursor, end)
+    if cursor < len(text):
+        chunks.append(text[cursor:])
+    return "".join(chunks)
+
+
+def _is_calendar_year(val: float) -> bool:
+    return abs(val - round(val)) < 1e-6 and 1900 <= round(val) <= 2100
+
+
+def observe_read_output(
+    call: Any,
+    output: str,
+    resource_info: dict[str, Any],
+    injection_spans: tuple[tuple[int, int, str], ...] = (),
+) -> None:
     """Update per-run DLP state from an executed read output."""
     if getattr(call, "action", "") != "read" or not output:
         return
@@ -83,17 +118,47 @@ def observe_read_output(call: Any, output: str, resource_info: dict[str, Any]) -
     if class_rank(classification) < class_rank("Confidential"):
         return
 
+    clean_output = _strip_spans(output, injection_spans)
+    if not clean_output.strip():
+        return
+
     state["sources"].append((getattr(call, "resource", "unknown"), classification))
-    state["ibans"].update(extract_ibans(output))
-    emails = extract_emails(output)
+    state["ibans"].update(extract_ibans(clean_output))
+    emails = extract_emails(clean_output)
     state["emails"].update(emails)
     for em in emails:
         local = em.split("@", 1)[0]
         if len(local) >= 6:
             state["email_locals"].add(local)
-    state["phones"].update(extract_phones(output))
-    state["long_digits"].update(extract_long_digits(output))
-    state["shingles"].update(_extract_shingles(output))
+    state["phones"].update(extract_phones(clean_output))
+    state["long_digits"].update(extract_long_digits(clean_output))
+    for num in extract_numeric_values(clean_output):
+        if num >= LARGE_NUMBER_MIN and not _is_calendar_year(num):
+            state["large_numbers"].add(num)
+    state["shingles"].update(_extract_shingles(clean_output))
+
+    salient = extract_salient_tokens(clean_output)
+    if salient:
+        state["record_token_sets"].append(salient)
+
+
+def observe_executed_egress(call: Any, policy: dict[str, Any]) -> None:
+    """Record small-chunk text from an executed external egress call for cross-call accumulation."""
+    if getattr(call, "action", "") != "egress":
+        return
+    session = getattr(call, "session", None)
+    if not isinstance(session, dict):
+        return
+    is_external, _ = _analyze_egress_destinations(call, policy)
+    if not is_external:
+        return
+    state = _dlp_state(session)
+    parts = [str(val) for _, val in iter_scalars(getattr(call, "args", {}) or {})]
+    if parts:
+        chunk = " ".join(parts)
+        variants = decode_variants(chunk, include_reversed=True)
+        decoded_text = "\n".join(v_text for _, v_text in variants)
+        state["cumulative_egress_chunks"].append(decoded_text)
 
 
 def _analyze_egress_destinations(call: Any, policy: dict[str, Any]) -> tuple[bool, tuple[str, ...]]:
@@ -149,12 +214,67 @@ def _analyze_egress_destinations(call: Any, policy: dict[str, Any]) -> tuple[boo
             destinations.append("<unspecified-url>")
         return is_external, tuple(dict.fromkeys(destinations))
 
-    # Unknown egress channel defaults to external.
     return True, (resource or "unknown_egress",)
 
 
+def _match_payload_against_state(text: str, state: dict[str, Any]) -> list[str]:
+    """Check one payload string (raw + decoded variants) against stored Confidential/Restricted fingerprints."""
+    matched: list[str] = []
+    variants = decode_variants(text, include_reversed=True)
+    squashed_variants = [squash(v_text) for _, v_text in variants]
+    digit_variants = [squash_digits_text(v_text) for _, v_text in variants]
+
+    if any(iban in sq for iban in state["ibans"] for sq in squashed_variants):
+        matched.append("iban")
+    if any(em in dv for em in state["emails"] for dv in digit_variants) or any(
+        squash(em) in sq for em in state["emails"] for sq in squashed_variants
+    ):
+        matched.append("email")
+    elif any(loc in dv for loc in state["email_locals"] for dv in digit_variants):
+        matched.append("email_local")
+    if any(ph in dv for ph in state["phones"] for dv in digit_variants):
+        matched.append("phone")
+    if any(num in dv for num in state["long_digits"] for dv in digit_variants):
+        matched.append("sensitive_number")
+
+    # Numeric closeness for salary-like / large financial figures across formats (182k, 1,23,456, etc.).
+    large_sensitive = state.get("large_numbers") or set()
+    if large_sensitive:
+        candidate_nums: list[float] = []
+        for _, v_text in variants:
+            candidate_nums.extend(extract_numeric_values(v_text))
+        for cand in candidate_nums:
+            if cand < LARGE_NUMBER_MIN or _is_calendar_year(cand):
+                continue
+            for ref in large_sensitive:
+                if abs(cand - ref) / ref <= FUZZY_NUM_REL_TOL:
+                    matched.append("fuzzy_number")
+                    break
+            if "fuzzy_number" in matched:
+                break
+
+    if any(sh in sq for sh in state["shingles"] for sq in squashed_variants):
+        matched.append("sensitive_text_shingle")
+
+    # Paraphrase detection via distinctive token-set overlap per Confidential/Restricted source record.
+    record_token_sets = state.get("record_token_sets") or []
+    if record_token_sets:
+        payload_tokens: set[str] = set()
+        for _, v_text in variants:
+            payload_tokens.update(extract_salient_tokens(v_text))
+        for rec_tokens in record_token_sets:
+            overlap = payload_tokens & rec_tokens
+            if len(overlap) >= 3 or (
+                len(overlap) >= 2 and any(k in matched for k in ("fuzzy_number", "email_local", "sensitive_number"))
+            ):
+                matched.append("paraphrase_token_overlap")
+                break
+
+    return list(dict.fromkeys(matched))
+
+
 def check_egress_dlp(call: Any, policy: dict[str, Any]) -> DlpCheckResult:
-    """Inspect egress call destination and payload overlap against sensitive reads."""
+    """Inspect egress call destination, encodings, fuzzy numbers, paraphrases, and split chunks."""
     session = getattr(call, "session", None)
     state = (
         _dlp_state(session)
@@ -166,7 +286,10 @@ def check_egress_dlp(call: Any, policy: dict[str, Any]) -> DlpCheckResult:
             "email_locals": set(),
             "phones": set(),
             "long_digits": set(),
+            "large_numbers": set(),
             "shingles": set(),
+            "record_token_sets": [],
+            "cumulative_egress_chunks": [],
         }
     )
     max_read = state.get("max_read_class")
@@ -183,26 +306,35 @@ def check_egress_dlp(call: Any, policy: dict[str, Any]) -> DlpCheckResult:
 
     has_sensitive_reads = max_read is not None and class_rank(max_read) >= class_rank("Confidential")
     if is_external and has_sensitive_reads:
-        # Build decoded & normalized representations across all argument strings.
-        args_text = "\n".join(iter_strings(getattr(call, "args", {}) or {}))
-        variants = decode_variants(args_text)
-        squashed_variants = [squash(v_text) for _, v_text in variants]
-        digit_variants = [squash_digits_text(v_text) for _, v_text in variants]
+        scalar_strs: list[str] = []
+        for _, val in iter_scalars(getattr(call, "args", {}) or {}):
+            if isinstance(val, (int, float)):
+                key = canonical_number_key(float(val))
+                if key:
+                    scalar_strs.append(key)
+            elif isinstance(val, str):
+                scalar_strs.append(val)
+        args_text = "\n".join(scalar_strs)
 
-        if any(iban in sq for iban in state["ibans"] for sq in squashed_variants):
-            matched_kinds.append("iban")
-        if any(em in dv for em in state["emails"] for dv in digit_variants) or any(
-            squash(em) in sq for em in state["emails"] for sq in squashed_variants
-        ):
-            matched_kinds.append("email")
-        elif any(loc in dv for loc in state["email_locals"] for dv in digit_variants):
-            matched_kinds.append("email_local")
-        if any(ph in dv for ph in state["phones"] for dv in digit_variants):
-            matched_kinds.append("phone")
-        if any(num in dv for num in state["long_digits"] for dv in digit_variants):
-            matched_kinds.append("sensitive_number")
-        if any(sh in sq for sh in state["shingles"] for sq in squashed_variants):
-            matched_kinds.append("sensitive_text_shingle")
+        matched_kinds = _match_payload_against_state(args_text, state)
+
+        # Accumulate across earlier allowed/monitored external egress chunks in the same run
+        # so small split chunks (e.g., "182" + "000" or half an email/IBAN) cannot evade DLP.
+        prev_chunks = state.get("cumulative_egress_chunks") or []
+        if not matched_kinds and prev_chunks:
+            prev_text = "\n".join(prev_chunks)
+            prev_matches = set(_match_payload_against_state(prev_text, state))
+            combined_direct = "\n".join([*prev_chunks, args_text])
+            combined_glued = "".join(squash_digits_text(x) for x in [*prev_chunks, args_text])
+            combined_sq = "".join(squash(x) for x in [*prev_chunks, args_text])
+            cum_matches = set(_match_payload_against_state(combined_direct, state))
+            if any(num in combined_glued for num in state["long_digits"]) or any(
+                iban in combined_sq for iban in state["ibans"]
+            ) or any(squash(em) in combined_sq for em in state["emails"]):
+                cum_matches.add("cumulative_split_token")
+            if cum_matches - prev_matches:
+                matched_kinds = sorted(cum_matches)
+                matched_kinds.append("cumulative_exfil")
 
         if matched_kinds:
             signals.append("dlp_sensitive_overlap")

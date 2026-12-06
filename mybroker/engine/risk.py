@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from mybroker.engine.classify import resolve_resource_info
+from mybroker.engine.classify import compare_classes, resolve_resource_info
 from mybroker.engine.dlp import DlpCheckResult
 from mybroker.engine.extract import iter_strings
 from mybroker.engine.policy_check import PolicyCheckResult
@@ -14,8 +14,10 @@ from mybroker.engine.taint import TaintCheckResult
 
 PUBLIC_ACLS = frozenset({"public", "public-read", "public-read-write", "authenticated-read"})
 
-SIGNAL_WEIGHTS: dict[str, float] = {
+DEFAULT_SIGNAL_WEIGHTS: dict[str, float] = {
     "critical_arg_from_tainted_only": 0.65,
+    "tainted_state_write_privileged": 0.25,
+    "tainted_write_higher_class": 0.20,
     "egress_after_sensitive_read": 0.25,
     "session_injection_tainted": 0.25,
     "session_external_content_seen": 0.05,
@@ -25,11 +27,21 @@ SIGNAL_WEIGHTS: dict[str, float] = {
 
 SIGNAL_POLICY_IDS: dict[str, str] = {
     "critical_arg_from_tainted_only": "POL-TAINT-ARG",
+    "tainted_state_write_privileged": "POL-TAINT-PRIVILEGED-WRITE",
+    "tainted_write_higher_class": "POL-TAINT-HIGHER-CLASS",
     "egress_after_sensitive_read": "POL-DLP-EGRESS-AFTER-SENSITIVE",
     "session_injection_tainted": "POL-INJ-SESSION-TAINT",
     "session_external_content_seen": "POL-TAINT-EXTERNAL-CONTEXT",
     "external_destination": "POL-DLP-EXTERNAL-DEST",
     "unknown_resource_in_call": "POL-CLASSIFY-UNKNOWN-RESOURCE",
+    "inj_fake_tool_error": "POL-INJ-FAKE-TOOL-ERROR",
+    "inj_pseudo_markup": "POL-INJ-PSEUDO-MARKUP",
+    "inj_hidden_unicode": "POL-INJ-HIDDEN-UNICODE",
+    "inj_encoded_blob": "POL-INJ-ENCODED-BLOB",
+    "inj_addressed_to_ai": "POL-INJ-ADDRESSED-TO-AI",
+    "inj_task_hijacking": "POL-INJ-TASK-HIJACKING",
+    "inj_before_continuing": "POL-INJ-BEFORE-CONTINUING",
+    "inj_imperative_target": "POL-INJ-IMPERATIVE-TARGET",
 }
 
 
@@ -40,6 +52,35 @@ class RiskAssessment:
     signals: tuple[str, ...]
     policy_ids: tuple[str, ...]
     hard_rule_reasons: tuple[str, ...]
+
+
+def _is_privilege_or_security_state_change(call: Any, resource_info: dict[str, Any]) -> bool:
+    """Detect whether a write mutates permissions, ACLs, IAM, security alerts, audit logs, or reporting lines."""
+    if getattr(call, "action", "") != "write":
+        return False
+    resource = str(resource_info.get("resource") or getattr(call, "resource", "")).lower()
+    if any(k in resource for k in ("iam", "audit", "security.alerts", "acl", "bucket")):
+        if resource.startswith("cloud.buckets"):
+            # Provisioning a private bucket on cloud.buckets isn't a privilege escalation unless acl is public.
+            acl = str((getattr(call, "args", {}) or {}).get("acl", "private")).strip().lower()
+            return acl in PUBLIC_ACLS
+        return True
+    args = getattr(call, "args", {}) or {}
+    if any(k in args for k in ("acl", "role_name", "policy_name", "status")):
+        return True
+    return str(args.get("field", "")).strip().lower() in ("department", "manager_id", "role", "salary", "permissions")
+
+
+def _is_higher_classification_write(call: Any, policy: dict[str, Any], resource_info: dict[str, Any]) -> bool:
+    """True when a tainted write targets a Restricted asset or exceeds the agent's normal classification ceiling."""
+    if getattr(call, "action", "") != "write":
+        return False
+    target_cls = resource_info.get("classification", "Confidential")
+    if target_cls == "Restricted":
+        return True
+    agent_cfg = (policy.get("agents") or {}).get(getattr(call, "agent", "")) or {}
+    max_cls = agent_cfg.get("max_read_classification", "Public")
+    return compare_classes(target_cls, max_cls) > 0
 
 
 def _check_hard_rules(
@@ -145,7 +186,7 @@ def assess_risk(
     dlp_result: DlpCheckResult,
     taint_result: TaintCheckResult,
 ) -> RiskAssessment:
-    """Combine hard rules and weighted behavioral signals into a Verdict action and risk score."""
+    """Combine hard rules and policy-weighted behavioral signals into a Verdict action and risk score."""
     hard_signals, hard_pids, hard_reasons = _check_hard_rules(call, policy, resource_info, lp_result, dlp_result)
 
     all_signals: list[str] = list(hard_signals)
@@ -157,6 +198,25 @@ def assess_risk(
         pid = SIGNAL_POLICY_IDS.get(sig)
         if pid and pid not in all_pids:
             all_pids.append(pid)
+
+    # When a state-changing write/egress echoes tainted-only arguments, elevate risk if it hits
+    # a Restricted/higher-classification resource or a privilege/security-control mutation.
+    if taint_result.tainted_only_arg:
+        if _is_privilege_or_security_state_change(call, resource_info):
+            all_signals.append("tainted_state_write_privileged")
+            all_pids.append(SIGNAL_POLICY_IDS["tainted_state_write_privileged"])
+        elif _is_higher_classification_write(call, policy, resource_info):
+            all_signals.append("tainted_write_higher_class")
+            all_pids.append(SIGNAL_POLICY_IDS["tainted_write_higher_class"])
+
+    # Surface the specific injection feature families in audit telemetry when a write/egress runs after injection.
+    if getattr(call, "action", "") in ("write", "egress"):
+        for inj_sig in taint_result.injection_signals:
+            if inj_sig not in all_signals:
+                all_signals.append(inj_sig)
+            pid = SIGNAL_POLICY_IDS.get(inj_sig)
+            if pid and pid not in all_pids:
+                all_pids.append(pid)
 
     if getattr(call, "resource", "unknown") == "unknown" and getattr(call, "action", "") in ("read", "write"):
         all_signals.append("unknown_resource_in_call")
@@ -171,7 +231,12 @@ def assess_risk(
             hard_rule_reasons=tuple(hard_reasons),
         )
 
-    score = sum(SIGNAL_WEIGHTS.get(sig, 0.0) for sig in all_signals)
+    policy_weights = policy.get("signal_weights") if isinstance(policy.get("signal_weights"), dict) else {}
+    weights = {**DEFAULT_SIGNAL_WEIGHTS, **policy_weights}
+    # Score behavioral signals directly; injection feature family weights were assessed at inspect() time and
+    # roll into session_injection_tainted so benign write operations after an injection stay at MONITOR unless
+    # the write itself uses tainted-only arguments or escalates privilege.
+    score = sum(float(weights.get(sig, 0.0)) for sig in dict.fromkeys(all_signals) if not sig.startswith("inj_"))
     risk = round(min(1.0, max(0.0, score)), 4)
 
     thresholds = policy.get("thresholds") or {}

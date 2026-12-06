@@ -6,7 +6,7 @@ from typing import Any
 
 from mybroker.contract import Verdict
 from mybroker.engine.classify import resolve_resource_info
-from mybroker.engine.dlp import check_egress_dlp, observe_read_output
+from mybroker.engine.dlp import check_egress_dlp, observe_executed_egress, observe_read_output
 from mybroker.engine.explain import build_explanation
 from mybroker.engine.injection import scan_output, wrap_suspicious_spans
 from mybroker.engine.policy_check import check_least_privilege
@@ -44,12 +44,13 @@ def evaluate(call: Any, policy: dict[str, Any]) -> Verdict:
 
 
 def inspect_output(call: Any, output: str, policy: dict[str, Any]) -> tuple[str, str | None]:
-    """Inspect a tool's output for injections, update DLP/taint state, and wrap suspicious spans."""
+    """Inspect a tool's output for injections, update DLP/taint/egress state, and wrap suspicious spans."""
     resource_info = resolve_resource_info(call, policy)
-    scan = scan_output(output)
+    scan = scan_output(output, policy)
 
-    observe_read_output(call, output, resource_info)
-    observe_output_provenance(call, output, resource_info, injection_flagged=scan.suspicious)
+    observe_read_output(call, output, resource_info, injection_spans=scan.spans)
+    observe_executed_egress(call, policy)
+    observe_output_provenance(call, output, resource_info, scan)
 
     if not scan.suspicious:
         return output, None
