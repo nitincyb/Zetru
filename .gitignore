@@ -7,8 +7,10 @@ __pycache__/
 runs/
 .sentinel/
 audit/
+audit_docker_test/
 audit.jsonl
 audit.jsonl.*
 audit_signing_key.pem
+eval/live/
 *.log
 dist/
