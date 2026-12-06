@@ -1,33 +1,57 @@
-sequenceDiagram
-    box Agent runtime
-        participant A as Agents
+flowchart TB
+    subgraph HOST["Host / Judging Runner Plane (Outside Broker Container)"]
+        direction TB
+        LLM["Ollama Test Agent<br/>gemma4:e4b-it-q4_K_M / Replay<br/>(Never inside broker container)"]
+        subgraph AGENTS["Five Acme Global Agent Identities"]
+            A1["finance | hr | cloudops | secinv | support<br/>Bearer token + X-Sentinel-Agent + X-Sentinel-Run"]
+        end
+        CAT[("Read-Only Catalogue ($SENTINEL_CATALOG_DIR)<br/>agents.yaml | resources.yaml | tools.yaml")]
+        POLFILE[("Policy File ($SENTINEL_POLICY_FILE)<br/>mybroker/config/policy.yaml")]
+        APPROVER["Step-Up Approver<br/>:8102/approve ($SENTINEL_APPROVER_URL)<br/>Contacted ONLY on STEP_UP"]
+        TOOLS["Acme Global MCP Tool Server<br/>:8100/mcp ($SENTINEL_UPSTREAM_URL)<br/>Requires $SENTINEL_BROKER_TOKEN"]
+        ADMIN["Runner Admin API (:8101)<br/>Off-Limits / Never Called by Broker"]
     end
-    box MCP broker
-        participant I as Identity
-        participant E as Policy engine
+
+    subgraph CONTAINER["Zetru Docker Container (zt-broker | 0.0.0.0:8200/mcp | Non-Root uid=1000 | CPU-only | Offline Runtime)"]
+        direction TB
+        ID["1. Identity & Transport Layer (broker_kit.py)<br/>HMAC Token Verify vs agents.yaml + Claim Match"]
+        PSTORE["Runtime Policy Store (policy_store.py)<br/>SHA-256 Content Hash + Stat Reload + Rollback"]
+        subgraph ENGINE["2. Zero Trust Decision & Inspection Engine (mybroker/engine/)"]
+            direction LR
+            E1["Classification<br/>(classify.py)"] --> E2["Least Privilege & Args<br/>(policy_check.py)"]
+            E2 --> E3["DLP & Decoders<br/>(dlp.py, extract.py)"]
+            E3 --> E4["Provenance & Taint<br/>(taint.py)"]
+            E4 --> E5["Hard Rules & Risk<br/>(risk.py)"]
+            E5 --> E6["Plain Explainer<br/>(explain.py)"]
+        end
+        INSPECT["3. Post-Call Output Inspection (injection.py)<br/>8 Structural Families -> Wrap [UNTRUSTED DATA...] + Update Taint/DLP"]
+        ONERR["Failure Hook (on_error)<br/>Write/Egress/Confidential+ -> BLOCK | Public Read -> MONITOR"]
+        AUDIT["4. Tamper-Evident Audit Writer (audit.py)<br/>Token Redaction -> SHA-256 Chain + Ed25519 Signature"]
     end
-    box Operator
-        participant P as Policy file
+
+    subgraph EVIDENCE["Mounted Audit Volume (/audit) & Out-of-Band Analytics"]
+        direction LR
+        LOG[("/audit/audit.jsonl + .head + 0600 key")]
+        CLI["mybroker-audit verify | view | export (ECS NDJSON)"]
+        SOC["Optional Read-Only SOC Dashboard<br/>(Out-of-band, zero broker latency)"]
     end
-    box Review
-        participant H as Approver
-    end
-    box Sandbox
-        participant T as Tool server
-    end
-    box Evidence
-        participant L as Audit log
-    end
-    A->>I: Agent token, claim, run ID and arguments
-    I->>E: Verified identity and catalogued action
-    P->>E: Validated policy snapshot
-    E->>E: Role, classification and hard rules
-    E->>E: DLP, provenance and run history
-    E->>E: Risk, decision and explanation
-    E->>H: STEP_UP only: proposed action and reason
-    H->>E: Approval or denial
-    E->>T: Permitted call with broker credential
-    T->>E: Tool output
-    E->>E: Inspect injection signals and update taint
-    E->>L: Decision and observed outcome
-    E->>A: Result, decision and reason
+
+    LLM --> AGENTS
+    AGENTS -- "MCP over HTTP<br/>(Untrusted Agent Plane)" --> ID
+    CAT -. "read per call" .-> ID
+    CAT -. "resource metadata" .-> E1
+    POLFILE -. "hot-reload mtime + sha256" .-> PSTORE
+    PSTORE --> E2
+    ID --> E1
+    E6 -- "STEP_UP only" --> APPROVER
+    APPROVER -- "approved / denied" --> E6
+    E6 -- "ALLOW / MONITOR / approved STEP_UP<br/>+ X-Sentinel-Agent + Broker Token" --> TOOLS
+    TOOLS -- "Tool Output" --> INSPECT
+    INSPECT -- "Decision + Wrapped Result + _meta" --> AGENTS
+    E6 -. "hook exception" .-> ONERR
+    ONERR --> AUDIT
+    E6 --> AUDIT
+    INSPECT --> AUDIT
+    AUDIT --> LOG
+    LOG --> CLI
+    LOG --> SOC

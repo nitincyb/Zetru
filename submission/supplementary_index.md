@@ -1,20 +1,28 @@
-# Role C handoff
+# Zetru | Supplementary Submission Index
 
-| Artifact | Review purpose |
+## Repository & Judging Reference
+
+| Item | Value / Status |
 | --- | --- |
-| [Policy](../mybroker/config/policy.yaml) and [contract](../mybroker/contract.py) | Five role grants, resource scope, thresholds and failure defaults |
-| [Policy tests](../tests/c_policy.py) | Check schema and reconcile grants and deliberate denials with the catalogue |
-| [Threat model](../docs/threat_model.md) | Public outcomes, taxonomy mappings and residual exposure |
-| [Architecture](../docs/architecture.md), [diagram](architecture.svg), [Mermaid source](architecture.mmd) | Trust boundaries and ownership across the three roles |
-| [Defensive scenarios](../redteam/) and [workflow tests](../tests/c_redteam.py) | Exercise benign tasks through a passthrough broker |
-| [Evaluation tooling](../eval/) and [results](../eval/results.md) | Reproduce checks and identify missing measurements |
-| [Technical proposal](proposal.pdf) and [editable draft](proposal.md) | Competition proposal |
-| [Evaluation report](evaluation_report.pdf) and [editable draft](evaluation_report.md) | Competition scorecard and limitations |
-| [PDF build and validation](build_pdfs.py) | Build both PDFs and verify paper size, page count and minimum type size |
-| [Video shot list](video_script.md) and [README snippets](readme_snippets.md) | Round 2 recording and Role B integration |
+| Public GitHub Repository | `https://github.com/nitincyb/Zetru` (MIT License) |
+| Release Tag to Judge | `v1.0-submission` (see `submission/bronze_proof.txt` for tested commit SHA) |
+| Demonstration Video URL | `[INSERT GOOGLE DRIVE / UNLISTED VIDEO LINK BEFORE PORTAL UPLOAD]` (~4:30, script in `submission/video_script.md`) |
+| Google Drive Folder Sharing | Set to **Anyone with the link can view** per Techfest rules |
+| Docker Verification | **VERIFIED** (`Dockerfile`, non-root `uid=1000`, `BRONZE: PASS`, runtime policy reload in container) |
+| Live Ollama Verification (`gemma4:e4b-it-q4_K_M`) | **UNVERIFIED** on build machine (no local model download; runnable via `eval/live_smoke.ps1`) |
 
-## Verified before integration
+## Artifact Directory Map
 
-The eight additional benign reference workflows completed against the bundled passthrough broker over loopback MCP. Their utility checks passed and the empty-answer, unchanged-state controls failed as expected. Read-only workflows used the scripted reference answers. The policy tests accounted for 26 tools across five roles. Twelve separate tabletop cases document expected controls and have no measured attack-success denominator.
-
-The integrated broker, live model, signed audit verification and Role B latency benchmark remain separate evidence requirements. The evaluation script runs benign workflows and imports existing official reports for other suites.
+| Artifact | Purpose & Verification Scope |
+| --- | --- |
+| `submission/proposal.pdf` | 5-page A4 Technical Proposal (Threat Model, Policy Model, Architecture, Worked Scoring, Scalability) |
+| `submission/evaluation_report.pdf` | Security Evaluation Report (Real replay metrics, FNR/ASR, Latency overhead, Audit & Bypass review) |
+| `submission/architecture.png` / `.svg` / `.mmd` | System & container trust-boundary diagrams |
+| `submission/bronze_proof.txt` | Verbatim fresh-clone `BRONZE: PASS` run output, final commit SHA, and blocked audit excerpts |
+| `README.md` | Single-command setup, demo (`scripts/demo.ps1` & `demo.sh`), Docker, SIEM, and audit verification instructions |
+| `mybroker/` | Core broker hooks (`policy.py`), detection engine (`engine/`), SHA-256 content-hashed `policy_store.py`, signed `audit.py` + CLI |
+| `redteam/` & `eval/results.md` | 20 benign tasks, 16 executable attack tasks (`pairs.txt`), full replay evaluation across both attack templates |
+| `docs/threat_model.md` & `docs/architecture.md` | OWASP `ASI01`–`ASI10` + `LLM01/02/06` + ATLAS mapping, container boundaries, and per-tool layers |
+| `docs/failure_modes.md` & `docs/siem.md` | 26-tool fail-open/fail-closed matrix and ECS 8.11 SIEM NDJSON export schema |
+| `scripts/demo_outcomes.ps1`, `tamper_demo.ps1`, `docker_test.ps1`, `video_demo.ps1` | Automated demos for all 4 decisions, 6 tamper modes, container judging workflow, and one-take video capture |
+| `dashboard/app.py` | Optional Bonus: Out-of-band read-only Streamlit SOC dashboard tailing `/audit/audit.jsonl` (0 ms latency impact) |

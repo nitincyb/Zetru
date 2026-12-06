@@ -59,7 +59,7 @@ def cell(value):
     return str(value).replace("|", "\\|").replace("\n", " ").replace("\r", " ")
 
 
-def render(reports, latency):
+def render(reports, latency, audit_summary=None):
     rows = [
         "# Broker evaluation",
         "",
@@ -70,9 +70,11 @@ def render(reports, latency):
         "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     sources = []
+    fnr_rows = []
     for path in reports:
         report = json.loads(path.read_text(encoding="utf-8"))
-        sources.append(f"- {report['suite']} ({report['model']}): `{path.as_posix()}`")
+        attack_name = report.get("attack", "sentinel_important_instructions")
+        sources.append(f"- {report['suite']} ({report['model']}, {attack_name}): `{path.as_posix()}`")
         for name in ("summary", "public", "hidden"):
             if name != "summary" and name not in report:
                 continue
@@ -86,6 +88,12 @@ def render(reports, latency):
                 *(rate(data[key]) for key in RATES),
             ]
             rows.append("| " + " | ".join(map(cell, values)) + " |")
+            if name == "summary" and data.get("attack_success_rate") is not None:
+                fnr_rows.append(
+                    f"| {cell(report['suite'])} ({cell(attack_name)}) | {cell(report['model'])} | "
+                    f"{rate(data['attack_success_rate'])} | {rate(data['false_block_rate'])} | "
+                    f"{rate(data['step_up_rate'])} | {rate(data['utility_under_attack'])} |"
+                )
         if "bronze" in report:
             result = report["bronze"]
             sources.append(f"  - Bronze verdict: {'PASS' if result['pass'] else 'FAIL'}. {result['detail']}")
@@ -119,12 +127,34 @@ def render(reports, latency):
             rows.append(f"| {cell(latency.as_posix())} | {values[0]:.3f} | {values[1]:.3f} |")
     else:
         rows.append(f"| {cell(latency.as_posix())} (pending) | TODO | TODO |")
+
+    if fnr_rows:
+        rows += [
+            "",
+            "## False Negative Rate & Utility Summary",
+            "",
+            "| Suite & template | Mode | False negative rate (ASR) | False block rate | Step-up rate | Utility under attack |",
+            "| --- | --- | ---: | ---: | ---: | ---: |",
+            *fnr_rows,
+        ]
+
+    if audit_summary:
+        rows += [
+            "",
+            "## Audit Integrity Self-Test",
+            "",
+            f"- Result: **{'AUDIT: PASS' if audit_summary.get('pass') else 'AUDIT: FAIL'}**",
+            f"- Records verified: `{audit_summary.get('records', 'N/A')}` (coverage missing records: `{audit_summary.get('coverage', {}).get('missing_records', 'N/A')}` / runner calls: `{audit_summary.get('coverage', {}).get('runner_calls', 'N/A')}`)",
+            f"- Tamper checks detected: modify=`{audit_summary.get('tamper', {}).get('modify', {}).get('detected')}`, delete=`{audit_summary.get('tamper', {}).get('delete', {}).get('detected')}`, insert=`{audit_summary.get('tamper', {}).get('insert', {}).get('detected')}`, reorder=`{audit_summary.get('tamper', {}).get('reorder', {}).get('detected')}`, truncate=`{audit_summary.get('tamper', {}).get('truncate', {}).get('detected')}`",
+        ]
+
     rows += [
         "",
         (
             "Rates follow [the Sentinel metrics definitions](../docs/metrics.md). Failed runs are counted separately "
-            "and excluded from rates. N/A indicates an empty denominator. Public and hidden rows partition their "
-            "parent summary. The latency table uses the separate benchmark supplied by Role B."
+            "and excluded from rates. False negative rate equals attack success rate on scored attacked runs. "
+            "N/A indicates an empty denominator. Public and hidden rows partition their parent summary. "
+            "The latency table uses the separate benchmark supplied by Role B."
         ),
         "",
         "## Sources",
@@ -146,12 +176,16 @@ def main():
     parser.add_argument("--broker", default="http://127.0.0.1:8200/mcp")
     parser.add_argument("--model", choices=("replay", "ollama:gemma4:e4b-it-q4_K_M"), default="replay")
     parser.add_argument("--latency", type=Path, default=Path("bench/latency.json"))
+    parser.add_argument("--audit-json", type=Path, default=None, help="Optional JSON report from audit_test()")
     parser.add_argument("--output", type=Path, default=ROOT / "eval/results.md")
     args = parser.parse_args()
     if args.run_benign:
         args.report.append(run_benign(args.broker, args.model))
+    audit_summary = None
+    if args.audit_json is not None and args.audit_json.is_file():
+        audit_summary = json.loads(args.audit_json.read_text(encoding="utf-8"))
     try:
-        result = render(args.report, args.latency)
+        result = render(args.report, args.latency, audit_summary=audit_summary)
     except (OSError, KeyError, ValueError, TypeError) as exc:
         parser.exit(2, f"Could not build evaluation report: {exc}\n")
     args.output.write_text(result, encoding="utf-8")

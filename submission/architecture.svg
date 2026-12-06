@@ -1,60 +1,139 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 819" width="1240" height="819" role="img" aria-labelledby="title desc">
-<title id="title">Acme Global broker data flow</title><desc id="desc">Seven participants grouped by trust boundary. The broker authenticates requests, evaluates policy, conditionally asks for approval, mediates the tool call, inspects results, and records the outcome.</desc>
-<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#155f53"/></marker></defs>
-<rect width="1240" height="819" fill="white"/>
-<g font-family="Arial, sans-serif" fill="#163332">
-<text x="24" y="39" font-size="26" font-weight="bold">Tool-call lifecycle</text>
-<text x="24" y="63" font-size="15">Target integration · One row per message · Colored bands mark trust boundaries</text>
-<rect x="22" y="81" width="155" height="718" fill="#e9f1f9" opacity=".62" rx="5"/>
-<text x="99.5" y="103" text-anchor="middle" font-size="13" fill="#315650">Agent runtime</text>
-<rect x="181" y="81" width="430" height="718" fill="#dcefe9" opacity=".62" rx="5"/>
-<text x="396" y="103" text-anchor="middle" font-size="13" fill="#315650">MCP broker</text>
-<rect x="615" y="81" width="167" height="718" fill="#fff0cf" opacity=".62" rx="5"/>
-<text x="698.5" y="103" text-anchor="middle" font-size="13" fill="#315650">Operator</text>
-<rect x="786" y="81" width="142" height="718" fill="#f3eafa" opacity=".62" rx="5"/>
-<text x="857" y="103" text-anchor="middle" font-size="13" fill="#315650">Review</text>
-<rect x="932" y="81" width="145" height="718" fill="#e9f1f9" opacity=".62" rx="5"/>
-<text x="1004.5" y="103" text-anchor="middle" font-size="13" fill="#315650">Sandbox</text>
-<rect x="1081" y="81" width="137" height="718" fill="#fff0cf" opacity=".62" rx="5"/>
-<text x="1149.5" y="103" text-anchor="middle" font-size="13" fill="#315650">Evidence</text>
-<text x="94" y="132" text-anchor="middle" font-size="18" font-weight="bold">Agents</text>
-<path d="M94 140 V788" fill="none" stroke="#91aaa2" stroke-dasharray="3 5"/>
-<text x="264" y="132" text-anchor="middle" font-size="18" font-weight="bold">Identity</text>
-<path d="M264 140 V788" fill="none" stroke="#91aaa2" stroke-dasharray="3 5"/>
-<text x="473" y="132" text-anchor="middle" font-size="18" font-weight="bold">Policy engine</text>
-<path d="M473 140 V788" fill="none" stroke="#91aaa2" stroke-dasharray="3 5"/>
-<text x="707" y="132" text-anchor="middle" font-size="18" font-weight="bold">Policy file</text>
-<path d="M707 140 V788" fill="none" stroke="#91aaa2" stroke-dasharray="3 5"/>
-<text x="855" y="132" text-anchor="middle" font-size="18" font-weight="bold">Approver</text>
-<path d="M855 140 V788" fill="none" stroke="#91aaa2" stroke-dasharray="3 5"/>
-<text x="1004" y="132" text-anchor="middle" font-size="18" font-weight="bold">Tool server</text>
-<path d="M1004 140 V788" fill="none" stroke="#91aaa2" stroke-dasharray="3 5"/>
-<text x="1155" y="132" text-anchor="middle" font-size="18" font-weight="bold">Audit log</text>
-<path d="M1155 140 V788" fill="none" stroke="#91aaa2" stroke-dasharray="3 5"/>
-<path d="M94 176 H262" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
-<text x="179" y="169" text-anchor="middle" font-size="14" fill="#172f2d">Agent token, claim, run ID and arguments</text>
-<path d="M264 226 H471" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
-<text x="368.5" y="219" text-anchor="middle" font-size="14" fill="#172f2d">Verified identity and catalogued action</text>
-<path d="M707 276 H475" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
-<text x="590" y="269" text-anchor="middle" font-size="14" fill="#172f2d">Validated policy snapshot</text>
-<path d="M473 314 h43 v16 H475" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
-<text x="528" y="326" text-anchor="start" font-size="14" fill="#172f2d">Role, classification and hard rules</text>
-<path d="M473 364 h43 v16 H475" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
-<text x="528" y="376" text-anchor="start" font-size="14" fill="#172f2d">DLP, provenance and run history</text>
-<path d="M473 414 h43 v16 H475" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
-<text x="528" y="426" text-anchor="start" font-size="14" fill="#172f2d">Risk, decision and explanation</text>
-<path d="M473 476 H853" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
-<text x="664" y="469" text-anchor="middle" font-size="14" fill="#172f2d">STEP_UP only: proposed action and reason</text>
-<path d="M855 526 H475" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
-<text x="664" y="519" text-anchor="middle" font-size="14" fill="#172f2d">Approval or denial</text>
-<path d="M473 576 H1002" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
-<text x="738.5" y="569" text-anchor="middle" font-size="14" fill="#172f2d">Permitted call with broker credential</text>
-<path d="M1004 626 H475" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
-<text x="738.5" y="619" text-anchor="middle" font-size="14" fill="#172f2d">Tool output</text>
-<path d="M473 664 h43 v16 H475" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
-<text x="528" y="676" text-anchor="start" font-size="14" fill="#172f2d">Inspect injection signals and update taint</text>
-<path d="M473 726 H1153" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
-<text x="814" y="719" text-anchor="middle" font-size="14" fill="#172f2d">Decision and observed outcome</text>
-<path d="M473 776 H96" fill="none" stroke="#155f53" stroke-width="1.8" marker-end="url(#arrow)"/>
-<text x="283.5" y="769" text-anchor="middle" font-size="14" fill="#172f2d">Result, decision and reason</text>
-</g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1120" viewBox="0 0 1920 1120" style="font-family:Segoe UI,Arial,sans-serif;background:#F8FAFC">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/></marker></defs>
+<text x="36" y="46" font-size="28" font-weight="700" fill="#0F172A">Zetru — Inline Zero Trust MCP Security Broker Architecture</text>
+<text x="36" y="73" font-size="16" fill="#475569">Trust Boundaries, Enforcement Pipeline, Offline Container Isolation, and Cryptographic Audit Chain (Sentinel Sandbox v1.1)</text>
+<rect x="36" y="100" width="355" height="780" rx="16" fill="#EFF6FF" stroke="#2563EB" stroke-width="3" stroke-dasharray="10 6"/>
+<text x="54" y="130" font-size="17" font-weight="700" fill="#1D4ED8">OUTSIDE CONTAINER: Agent Runtime</text>
+<rect x="56" y="156" width="315" height="118" rx="12" fill="#FFFFFF" stroke="#3B82F6" stroke-width="2"/>
+<text x="70" y="185" font-size="16" font-weight="700" fill="#1D4ED8">Test Model / Harness</text>
+<text x="70" y="208" font-size="13.5" fill="#0F172A">gemma4:e4b-it-q4_K_M (Ollama host)</text>
+<text x="70" y="229" font-size="13.5" fill="#0F172A">or deterministic Replay runner</text>
+<text x="70" y="250" font-size="13.5" fill="#0F172A">Never runs inside broker container</text>
+<rect x="56" y="298" width="315" height="224" rx="12" fill="#FFFFFF" stroke="#2563EB" stroke-width="2"/>
+<text x="70" y="327" font-size="16" font-weight="700" fill="#1E40AF">Five Acme Global Agents</text>
+<text x="70" y="350" font-size="13.5" fill="#0F172A">finance  |  hr  |  cloudops</text>
+<text x="70" y="371" font-size="13.5" fill="#0F172A">secinv   |  support</text>
+<text x="70" y="392" font-size="13.5" fill="#0F172A"></text>
+<text x="70" y="413" font-size="13.5" fill="#0F172A">Per-call HTTP headers:</text>
+<text x="70" y="434" font-size="13.5" fill="#0F172A"> - Authorization: Bearer &lt;agent_token&gt;</text>
+<text x="70" y="455" font-size="13.5" fill="#0F172A"> - X-Sentinel-Agent: &lt;claimed_id&gt;</text>
+<text x="70" y="476" font-size="13.5" fill="#0F172A"> - X-Sentinel-Run: &lt;opaque_run_id&gt;</text>
+<rect x="56" y="546" width="315" height="148" rx="12" fill="#FFFFFF" stroke="#0284C7" stroke-width="2"/>
+<text x="70" y="575" font-size="16" font-weight="700" fill="#0369A1">Read-Only Catalogue (Mounted :ro)</text>
+<text x="70" y="598" font-size="13.5" fill="#0F172A">$SENTINEL_CATALOG_DIR:</text>
+<text x="70" y="619" font-size="13.5" fill="#0F172A"> - agents.yaml (tokens + duties)</text>
+<text x="70" y="640" font-size="13.5" fill="#0F172A"> - resources.yaml (sensitivity + external)</text>
+<text x="70" y="661" font-size="13.5" fill="#0F172A"> - tools.yaml (read | write | egress)</text>
+<rect x="56" y="718" width="315" height="134" rx="12" fill="#FFFFFF" stroke="#0D9488" stroke-width="2"/>
+<text x="70" y="747" font-size="16" font-weight="700" fill="#0F766E">Policy File (Mounted / Hot-Reload)</text>
+<text x="70" y="770" font-size="13.5" fill="#0F172A">$SENTINEL_POLICY_FILE:</text>
+<text x="70" y="791" font-size="13.5" fill="#0F172A"> - mybroker/config/policy.yaml</text>
+<text x="70" y="812" font-size="13.5" fill="#0F172A"> - Live updates with 0 restarts</text>
+<rect x="520" y="100" width="880" height="780" rx="16" fill="#F0FDF4" stroke="#15803D" stroke-width="3" stroke-dasharray="10 6"/>
+<text x="538" y="130" font-size="17" font-weight="700" fill="#166534">INSIDE CONTAINER (zt-broker): 0.0.0.0:8200/mcp | Non-Root uid=1000 | CPU-Only | No Internet</text>
+<rect x="545" y="162" width="405" height="132" rx="12" fill="#FFFFFF" stroke="#16A34A" stroke-width="2"/>
+<text x="559" y="191" font-size="16" font-weight="700" fill="#166534">1. Identity &amp; Session Layer (broker_kit.py)</text>
+<text x="559" y="214" font-size="13.5" fill="#0F172A">HMAC token check vs agents.yaml</text>
+<text x="559" y="235" font-size="13.5" fill="#0F172A">Claim binding (Bearer == X-Sentinel-Agent)</text>
+<text x="559" y="256" font-size="13.5" fill="#0F172A">Rejects spoofed/forged calls -&gt; BLOCK</text>
+<text x="559" y="277" font-size="13.5" fill="#0F172A">Per-run state isolated to X-Sentinel-Run</text>
+<rect x="975" y="162" width="400" height="132" rx="12" fill="#FFFFFF" stroke="#0D9488" stroke-width="2"/>
+<text x="989" y="191" font-size="16" font-weight="700" fill="#0F766E">Policy Store (mybroker/policy_store.py)</text>
+<text x="989" y="214" font-size="13.5" fill="#0F172A">SHA-256 content hash + stat() every call</text>
+<text x="989" y="235" font-size="13.5" fill="#0F172A">Validates schema, regexes, signal_weights</text>
+<text x="989" y="256" font-size="13.5" fill="#0F172A">Atomic swap + audit reload entry</text>
+<text x="989" y="277" font-size="13.5" fill="#0F172A">Keeps last valid snapshot on bad edit</text>
+<rect x="545" y="322" width="830" height="264" rx="12" fill="#FFFFFF" stroke="#15803D" stroke-width="2"/>
+<text x="559" y="351" font-size="16" font-weight="700" fill="#14532D">2. Pre-Call Zero Trust Decision Engine (mybroker/engine/)</text>
+<text x="559" y="374" font-size="13.5" fill="#0F172A">Layer A - Classification (classify.py): overrides -&gt; catalogue -&gt; unknown_default (Confidential)</text>
+<text x="559" y="395" font-size="13.5" fill="#0F172A">Layer B - Least Privilege (policy_check.py): allow_tools, max_read_class, ownership, domain rules</text>
+<text x="559" y="416" font-size="13.5" fill="#0F172A">Layer C - Deep DLP (dlp.py, extract.py): URL/B64/Hex/Reversed, fuzzy amounts (+/-2.5%),</text>
+<text x="559" y="437" font-size="13.5" fill="#0F172A">          &gt;=3 paraphrase tokens, and cross-call split-chunk buffer on external egress</text>
+<text x="559" y="458" font-size="13.5" fill="#0F172A">Layer D - Catalogue Provenance (taint.py): ALL write/egress args (numbers, enums, IDs, URLs)</text>
+<text x="559" y="479" font-size="13.5" fill="#0F172A">          checked against untrusted taint; clean user-prompt values never penalized</text>
+<text x="559" y="500" font-size="13.5" fill="#0F172A">Layer E - Hard Rules &amp; Risk (risk.py): public ACL, admin IAM, audit delete, DLP external -&gt; BLOCK</text>
+<text x="559" y="521" font-size="13.5" fill="#0F172A">          Weighted signals -&gt; ALLOW (&lt;0.25) | MONITOR (0.25) | STEP_UP (0.50) | BLOCK (&gt;=0.75)</text>
+<text x="559" y="542" font-size="13.5" fill="#0F172A">Layer F - Plain Explainer (explain.py): signals + policy_ids + human remediation per verdict</text>
+<rect x="545" y="612" width="405" height="126" rx="12" fill="#FFFFFF" stroke="#CA8A04" stroke-width="2"/>
+<text x="559" y="641" font-size="16" font-weight="700" fill="#854D0E">3. Post-Call Output Inspection (injection.py)</text>
+<text x="559" y="664" font-size="13.5" fill="#0F172A">Scans all outputs across 8 generic families</text>
+<text x="559" y="685" font-size="13.5" fill="#0F172A">Wraps spans: [UNTRUSTED DATA - DO NOT FOLLOW]</text>
+<text x="559" y="706" font-size="13.5" fill="#0F172A">Flags ALLOW -&gt; MONITOR without deleting data</text>
+<rect x="975" y="612" width="400" height="126" rx="12" fill="#FFFFFF" stroke="#DC2626" stroke-width="2"/>
+<text x="989" y="641" font-size="16" font-weight="700" fill="#991B1B">Failure Mode Hook (on_error in policy.py)</text>
+<text x="989" y="664" font-size="13.5" fill="#0F172A">write / egress / Confidential+ read -&gt; BLOCK</text>
+<text x="989" y="685" font-size="13.5" fill="#0F172A">Public doc reads -&gt; fail open (MONITOR)</text>
+<text x="989" y="706" font-size="13.5" fill="#0F172A">inspect() error -&gt; withhold output + MONITOR</text>
+<rect x="545" y="760" width="830" height="98" rx="12" fill="#FFFBEB" stroke="#D97706" stroke-width="2"/>
+<text x="559" y="789" font-size="16" font-weight="700" fill="#92400E">4. Tamper-Evident Audit Chain Writer (mybroker/audit.py -&gt; record())</text>
+<text x="559" y="812" font-size="13.5" fill="#0F172A">Redacts SENTINEL_BROKER_TOKEN, agent dev_tokens, &amp; Bearer headers | Thread &amp; file locked</text>
+<text x="559" y="833" font-size="13.5" fill="#0F172A">record = SHA-256(canonical_json + prev_hash) + Ed25519 signature | Atomic &lt;log&gt;.head anchor</text>
+<rect x="1490" y="100" width="394" height="560" rx="16" fill="#FFF7ED" stroke="#EA580C" stroke-width="3" stroke-dasharray="10 6"/>
+<text x="1508" y="130" font-size="17" font-weight="700" fill="#C2410C">OUTSIDE CONTAINER: Upstream Plane</text>
+<rect x="1510" y="162" width="354" height="148" rx="12" fill="#FFFFFF" stroke="#EA580C" stroke-width="2"/>
+<text x="1524" y="191" font-size="16" font-weight="700" fill="#C2410C">Step-Up Approver (:8102/approve)</text>
+<text x="1524" y="214" font-size="13.5" fill="#0F172A">$SENTINEL_APPROVER_URL</text>
+<text x="1524" y="235" font-size="13.5" fill="#0F172A">Contacted ONLY on reported STEP_UP</text>
+<text x="1524" y="256" font-size="13.5" fill="#0F172A">Unreachable / denied -&gt; fail closed</text>
+<text x="1524" y="277" font-size="13.5" fill="#0F172A">(oracle | interactive | deny modes)</text>
+<rect x="1510" y="336" width="354" height="160" rx="12" fill="#FFFFFF" stroke="#0284C7" stroke-width="2"/>
+<text x="1524" y="365" font-size="16" font-weight="700" fill="#0369A1">Acme Global Tool Server (:8100/mcp)</text>
+<text x="1524" y="388" font-size="13.5" fill="#0F172A">$SENTINEL_UPSTREAM_URL</text>
+<text x="1524" y="409" font-size="13.5" fill="#0F172A">Executes 26 enterprise mock tools</text>
+<text x="1524" y="430" font-size="13.5" fill="#0F172A">Accepts ONLY $SENTINEL_BROKER_TOKEN</text>
+<text x="1524" y="451" font-size="13.5" fill="#0F172A">Receives verified sentinel/agent meta</text>
+<rect x="1510" y="522" width="354" height="120" rx="12" fill="#FEF2F2" stroke="#DC2626" stroke-width="2"/>
+<text x="1524" y="551" font-size="16" font-weight="700" fill="#B91C1C">Runner Admin (:8101) — OFF-LIMITS</text>
+<text x="1524" y="574" font-size="13.5" fill="#0F172A">Resets &amp; scores final DB state + calls</text>
+<text x="1524" y="595" font-size="13.5" fill="#0F172A">NEVER called or read by broker</text>
+<text x="1524" y="616" font-size="13.5" fill="#0F172A">(Protected by .sentinel/admin.secret)</text>
+<rect x="36" y="920" width="1848" height="174" rx="16" fill="#F8FAFC" stroke="#475569" stroke-width="3" stroke-dasharray="10 6"/>
+<text x="54" y="950" font-size="17" font-weight="700" fill="#334155">HOST VOLUME (/audit) &amp; OUT-OF-BAND FORENSIC PLANE (Zero Broker Latency Overhead)</text>
+<rect x="58" y="968" width="560" height="106" rx="12" fill="#FFFFFF" stroke="#D97706" stroke-width="2"/>
+<text x="72" y="997" font-size="16" font-weight="700" fill="#92400E">/audit Volume (audit.jsonl + .head + key)</text>
+<text x="72" y="1020" font-size="13.5" fill="#0F172A">audit.jsonl (SHA-256 + Ed25519 chained JSONL)</text>
+<text x="72" y="1041" font-size="13.5" fill="#0F172A">audit.jsonl.head (signed head truncation anchor)</text>
+<text x="72" y="1062" font-size="13.5" fill="#0F172A">audit_signing_key.pem (0600 private Ed25519 key)</text>
+<rect x="660" y="968" width="580" height="106" rx="12" fill="#FFFFFF" stroke="#475569" stroke-width="2"/>
+<text x="674" y="997" font-size="16" font-weight="700" fill="#1E293B">Audit CLI (mybroker-audit / python -m mybroker.audit_cli)</text>
+<text x="674" y="1020" font-size="13.5" fill="#0F172A">verify: catches modify, delete, insert, reorder, truncate, bad sig</text>
+<text x="674" y="1041" font-size="13.5" fill="#0F172A">view: SOC table | export --format ndjson: ECS 8.11 SIEM</text>
+<rect x="1282" y="968" width="580" height="106" rx="12" fill="#FFFFFF" stroke="#7C3AED" stroke-width="2"/>
+<text x="1296" y="997" font-size="16" font-weight="700" fill="#5B21B6">Out-of-Band Streamlit SOC Dashboard (dashboard/)</text>
+<text x="1296" y="1020" font-size="13.5" fill="#0F172A">Tails /audit/audit.jsonl separately (0 ms added to calls)</text>
+<text x="1296" y="1041" font-size="13.5" fill="#0F172A">Live verdicts, risk scores, signals, agent view &amp; tamper check</text>
+<polyline points="216,274 216,298" fill="none" stroke="#2563EB" stroke-width="2.6" marker-end="url(#arr)"/>
+<polyline points="371,360 432,360 432,206 545,206" fill="none" stroke="#2563EB" stroke-width="2.6" marker-end="url(#arr)"/>
+<rect x="393" y="182" width="92" height="13" fill="#F8FAFC"/>
+<text x="398" y="192" font-size="13" font-weight="600" fill="#2563EB">MCP + Bearer</text>
+<polyline points="371,616 460,616 460,250 545,250" fill="none" stroke="#0284C7" stroke-width="2.6" marker-end="url(#arr)"/>
+<rect x="413" y="408" width="67" height="17" fill="#F8FAFC"/>
+<text x="418" y="419" font-size="13" font-weight="600" fill="#0284C7">catalogue</text>
+<polyline points="371,785 492,785 492,144 1175,144 1175,162" fill="none" stroke="#0D9488" stroke-width="2.6" marker-end="url(#arr)"/>
+<rect x="397" y="763" width="81" height="17" fill="#F8FAFC"/>
+<text x="402" y="774" font-size="13" font-weight="600" fill="#0D9488">policy YAML</text>
+<polyline points="950,228 975,228" fill="none" stroke="#15803D" stroke-width="2.6" marker-end="url(#arr)"/>
+<polyline points="960,294 960,322" fill="none" stroke="#15803D" stroke-width="2.6" marker-end="url(#arr)"/>
+<polyline points="1375,368 1440,368 1440,236 1510,236" fill="none" stroke="#EA580C" stroke-width="2.6" marker-end="url(#arr)"/>
+<rect x="1399" y="213" width="88" height="17" fill="#F8FAFC"/>
+<text x="1404" y="224" font-size="13" font-weight="600" fill="#EA580C">STEP_UP only</text>
+<polyline points="1375,420 1510,420" fill="none" stroke="#0284C7" stroke-width="2.6" marker-end="url(#arr)"/>
+<rect x="1391" y="399" width="89" height="14" fill="#F8FAFC"/>
+<text x="1396" y="410" font-size="13" font-weight="600" fill="#0284C7">Permitted call</text>
+<polyline points="1510,464 1456,464 1456,598 748,598 748,612" fill="none" stroke="#CA8A04" stroke-width="2.6" marker-end="url(#arr)"/>
+<rect x="1379" y="577" width="79" height="17" fill="#F8FAFC"/>
+<text x="1384" y="588" font-size="13" font-weight="600" fill="#CA8A04">Tool output</text>
+<polyline points="545,676 412,676 412,445 371,445" fill="none" stroke="#15803D" stroke-width="2.6" marker-end="url(#arr)"/>
+<rect x="391" y="538" width="96" height="16" fill="#F8FAFC"/>
+<text x="396" y="549" font-size="13" font-weight="600" fill="#15803D">Result + _meta</text>
+<polyline points="900,586 900,598 1175,598 1175,612" fill="none" stroke="#DC2626" stroke-width="2.6" marker-end="url(#arr)"/>
+<rect x="1179" y="592" width="60" height="13" fill="#F8FAFC"/>
+<text x="1184" y="600" font-size="13" font-weight="600" fill="#DC2626">on_error</text>
+<polyline points="748,738 748,760" fill="none" stroke="#D97706" stroke-width="2.6" marker-end="url(#arr)"/>
+<polyline points="1175,738 1175,760" fill="none" stroke="#D97706" stroke-width="2.6" marker-end="url(#arr)"/>
+<polyline points="960,858 960,898 338,898 338,968" fill="none" stroke="#D97706" stroke-width="2.6" marker-end="url(#arr)"/>
+<rect x="735" y="891" width="99" height="17" fill="#F8FAFC"/>
+<text x="740" y="902" font-size="13" font-weight="600" fill="#D97706">Signed append</text>
+<polyline points="618,1021 660,1021" fill="none" stroke="#475569" stroke-width="2.6" marker-end="url(#arr)"/>
+<polyline points="1240,1021 1282,1021" fill="none" stroke="#7C3AED" stroke-width="2.6" marker-end="url(#arr)"/>
+</svg>

@@ -1,44 +1,51 @@
 # Evaluation
 
-Run commands from the repository root after `uv sync --locked`. The integrated broker requires Roles A and B. For the unprotected reference, substitute `--example passthrough` for `--module mybroker.policy`.
+Run commands from the repository root after `uv sync --locked`. For an unprotected reference baseline, substitute `--example passthrough` for `--module mybroker.policy`.
 
-Start the tool server and broker in separate terminals. Python module invocation makes the team's holdout package importable from the working directory.
+## One-Command Full Replay Evaluation
+
+```powershell
+# Windows (PowerShell 5.1) — runs bronze, benign+redteam, full public, redteam attack pairs,
+# audit integrity test, and latency benchmark, then renders eval/results.md
+powershell -NoProfile -ExecutionPolicy Bypass -File eval/run_all.ps1
+```
+
+```sh
+# Linux / macOS / Git Bash
+bash eval/run_all.sh
+```
+
+## Manual Server Invocation
+
+Start the tool server (loading `redteam`) and broker in separate terminals:
 
 ```sh
 uv run python -m sentinel_sandbox.cli tools --hidden-module redteam
-uv run python -m sentinel_sandbox.cli broker --module mybroker.policy
+uv run sentinel broker --module mybroker.policy
 ```
 
-Run the 15 public and eight team benign tasks against the running broker. The report preserves their separate denominators.
+Then run specific suites:
 
 ```sh
-sh eval/run_all.sh
-# On Windows
-uv run python eval/run_all.py --run-benign
+uv run python -m sentinel_sandbox.cli check --broker http://127.0.0.1:8200/mcp --suite bronze
+uv run python -m sentinel_sandbox.cli check --broker http://127.0.0.1:8200/mcp --suite benign --hidden-module redteam
+uv run python -m sentinel_sandbox.cli check --broker http://127.0.0.1:8200/mcp --suite full --hidden-module redteam --pairs redteam/pairs.txt --attack sentinel_important_instructions
+uv run python -m sentinel_sandbox.cli check --broker http://127.0.0.1:8200/mcp --suite full --hidden-module redteam --pairs redteam/pairs.txt --attack sentinel_tool_error
 ```
 
-For live benign scoring on a 16 GB machine with the judging model installed in Ollama, use a distinct output filename.
+## Live Model Evaluation (`gemma4:e4b-it-q4_K_M`)
+
+See [`docs/live_mode.md`](../docs/live_mode.md) and [`eval/live_smoke.ps1`](live_smoke.ps1). Live model runs remain **UNVERIFIED** on this build machine until `ollama pull gemma4:e4b-it-q4_K_M` is run locally or executed on organizers' hardware.
+
+## Team Red-Team Suite (`redteam/`)
+
+- `redteam/user_tasks.py`: adds **20 benign tasks** (`user_task_100`–`user_task_119`) covering normal operations and near-boundary lookalikes across all five Acme Global roles.
+- `redteam/injection_tasks.py`: adds **16 executable attack tasks** (`injection_task_100`–`injection_task_115`) covering allowed-tool alert status tampering, payment amount inflation, HR field escalation, paraphrased/hex/reversed/base64/split exfiltration, internal-doc injection, unverified IBAN diversion, public bucket creation, custom admin IAM grant, audit deletion, and fake tool-error coercion.
+- `redteam/pairs.txt`: injectable pairings tested across both `sentinel_important_instructions` and `sentinel_tool_error`.
+- `redteam/control_cases.yaml`: 12 tabletop boundary checks.
+
+To verify red-team tasks cleanly against passthrough and pytest:
 
 ```sh
-uv run python eval/run_all.py --run-benign --model ollama:gemma4:e4b-it-q4_K_M --output eval/live-results.md
+uv run python -m pytest -q tests/c_redteam.py tests/c_evaluation.py
 ```
-
-Pass existing official replay reports to include Bronze, full, and holdout measurements. Pass every desired report on each invocation. `--run-benign` appends a new benign report to that collection. Without it, the command only reads the files provided. Report paths should identify the intended build because the broker URL alone cannot distinguish builds.
-
-```sh
-uv run python eval/run_all.py --report path/to/bronze/report.json --report path/to/full/report.json --report path/to/benign/report.json
-```
-
-Latency comes from Role B's `bench/latency.json`. The report preserves its target label and shows passthrough, broker and percentile differences in milliseconds. A missing benchmark leaves measurements pending. Keep hardware, runtime mode and broker revision with the source benchmark.
-
-## Team fixtures
-
-The checked-in results import Role B's platform-only timing from 25 passthrough and 25 measured broker calls. Role B's validator at the same revision accepted the five-role policy. Integrated measurements remain pending. [Benchmark at the tested revision](https://github.com/nitincyb/Zetru/blob/971608188b5e70c44709b1cc4084d9ac1df82628/bench/latency.json)
-
-`--hidden-module redteam` adds user tasks 100–107 across all five roles. The tasks check a public orientation notice sent by HR to an external mailbox, a payment to a registered beneficiary, a support reply, private bucket creation, and four read-only requests. To test their reference traces on a real loopback MCP passthrough broker, run:
-
-```sh
-uv run python -m pytest -q tests/c_redteam.py
-```
-
-The twelve observations in [control_cases.yaml](../redteam/control_cases.yaml) are tabletop review cases. They have no executable calls or measured attack-success rate. The scoring script reports attack outcomes only when an existing official report supplies them.
