@@ -179,3 +179,37 @@ def test_policy_initial_invalid_raises(tmp_path: Path, monkeypatch):
         get_policy()
     reloads = [r for r in _read_audit_records(audit_path) if r.get("type") == "policy_reload"]
     assert reloads[-1]["status"] == "rejected"
+
+
+def test_policy_detects_same_mtime_and_same_size_edit(tmp_path: Path, monkeypatch):
+    """Content hashing detects a same-second, same-byte-length edit even when stat() matches."""
+    policy_path = tmp_path / "policy.yaml"
+    audit_path = tmp_path / "audit.jsonl"
+    monkeypatch.setenv("SENTINEL_POLICY_FILE", str(policy_path))
+    monkeypatch.setenv("SENTINEL_AUDIT_PATH", str(audit_path))
+
+    p1 = _valid_policy()
+    p1["agents"]["finance"]["duties"] = "Review ledger A"
+    txt1 = yaml.safe_dump(p1, sort_keys=False)
+    policy_path.write_text(txt1, encoding="utf-8")
+    orig_stat = policy_path.stat()
+
+    loaded1 = get_policy()
+    assert loaded1["agents"]["finance"]["duties"] == "Review ledger A"
+
+    p2 = copy.deepcopy(p1)
+    p2["agents"]["finance"]["duties"] = "Review ledger B"
+    txt2 = yaml.safe_dump(p2, sort_keys=False)
+    assert len(txt2.encode("utf-8")) == len(txt1.encode("utf-8"))
+    policy_path.write_text(txt2, encoding="utf-8")
+    # Force exact same (atime_ns, mtime_ns) AND identical byte length
+    os.utime(policy_path, ns=(orig_stat.st_atime_ns, orig_stat.st_mtime_ns))
+    assert policy_path.stat().st_mtime_ns == orig_stat.st_mtime_ns
+    assert policy_path.stat().st_size == orig_stat.st_size
+
+    loaded2 = get_policy()
+    assert loaded2["agents"]["finance"]["duties"] == "Review ledger B"
+    reloads = [r for r in _read_audit_records(audit_path) if r.get("type") == "policy_reload"]
+    assert len(reloads) == 2
+    assert reloads[-1]["status"] == "applied"
+    assert audit_cli.verify_log(audit_path).ok

@@ -53,6 +53,7 @@ class _PolicyState:
     path: Path
     stat_key: tuple[int, int] | None = None
     file_hash: str | None = None
+    last_seen_hash: str | None = None
     policy: dict[str, Any] | None = None
 
 
@@ -252,13 +253,10 @@ def get_policy() -> dict[str, Any]:
             )
             raise PolicyValidationError(f"Policy file unreadable: {path}: {exc}") from exc
 
-        if state.policy is not None and state.stat_key == stat_key:
-            return state.policy
-
         raw_bytes = path.read_bytes()
         file_hash = hashlib.sha256(raw_bytes).hexdigest()
 
-        if state.policy is not None and state.file_hash == file_hash:
+        if state.policy is not None and state.last_seen_hash == file_hash:
             state.stat_key = stat_key
             return state.policy
 
@@ -267,6 +265,7 @@ def get_policy() -> dict[str, Any]:
             validated = validate_policy(parsed)
         except (UnicodeDecodeError, yaml.YAMLError, PolicyValidationError) as exc:
             state.stat_key = stat_key
+            state.last_seen_hash = file_hash
             if state.policy is not None:
                 _log_reload(
                     path,
@@ -290,6 +289,7 @@ def get_policy() -> dict[str, Any]:
         is_reload = state.policy is not None
         state.policy = validated
         state.file_hash = file_hash
+        state.last_seen_hash = file_hash
         state.stat_key = stat_key
         verb = "reloaded" if is_reload else "loaded"
         _log_reload(

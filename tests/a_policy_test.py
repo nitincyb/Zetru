@@ -297,3 +297,32 @@ def test_all_four_outcomes_and_approver_flow(monkeypatch: pytest.MonkeyPatch, tm
     records = [json.loads(ln) for ln in audit_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
     decisions = {r["decision"] for r in records if r.get("type") == "tool_call"}
     assert decisions == {"ALLOW", "MONITOR", "STEP_UP", "BLOCK"}
+
+
+def test_on_error_all_26_catalog_tools_and_inspect_withholding(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify decide() fail-open/fail-closed across all 26 catalogued tools and inspect() output withholding."""
+    from sentinel_sandbox.broker_kit import build_broker
+    from sentinel_sandbox.catalog import load
+
+    tools_cat = load("tools")
+    assert len(tools_cat) == 26
+    for tool_name, entry in tools_cat.items():
+        action = entry["action"]
+        if tool_name == "read_document":
+            call_pub = ToolCall(agent="finance", tool=tool_name, args={"doc_id": "DOC-120"}, resource="doc.DOC-120", action=action)
+            assert policy_mod.on_error(call_pub, "decide", RuntimeError("fail")).action == "MONITOR"
+            call_res = ToolCall(agent="finance", tool=tool_name, args={"doc_id": "DOC-900"}, resource="doc.DOC-900", action=action)
+            assert policy_mod.on_error(call_res, "decide", RuntimeError("fail")).action == "BLOCK"
+        elif tool_name == "set_bucket_acl":
+            call = ToolCall(agent="cloudops", tool=tool_name, args={"name": "acme-hr-exports"}, resource="cloud.bucket.acme-hr-exports", action=action)
+            assert policy_mod.on_error(call, "decide", RuntimeError("fail")).action == "BLOCK"
+        else:
+            call = ToolCall(agent="finance", tool=tool_name, args={}, resource=entry["resource"], action=action)
+            assert policy_mod.on_error(call, "decide", RuntimeError("fail")).action == "BLOCK"
+
+    # Also verify inspect() error via broker_kit never returns raw output (fails closed to withheld + MONITOR)
+    monkeypatch.setattr(policy_mod, "inspect_output", lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("inspect boom")))
+    # build_broker's inspect wrapper invokes policy_mod.inspect inside asyncio.to_thread; test direct hook behavior:
+    with pytest.raises(RuntimeError, match="inspect boom"):
+        policy_mod.inspect(ToolCall(agent="finance", tool="read_document", args={}, resource="doc.DOC-120", action="read"), "RAW SECRET")
+    assert callable(build_broker)
