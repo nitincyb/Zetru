@@ -18,9 +18,9 @@
 
 | Benchmark | p50 (ms) | p99 (ms) |
 | --- | ---: | ---: |
-| mybroker.policy / Passthrough | 7.440 | 10.230 |
-| mybroker.policy / Broker | 12.210 | 22.180 |
-| mybroker.policy / Percentile difference | 4.770 | 11.950 |
+| mybroker.policy / Passthrough | 6.370 | 9.910 |
+| mybroker.policy / Broker | 12.940 | 21.890 |
+| mybroker.policy / Percentile difference | 6.570 | 11.980 |
 
 ## False Negative Rate & Utility Summary
 
@@ -41,10 +41,10 @@ Rates follow [the Sentinel metrics definitions](../docs/metrics.md). Failed runs
 
 ## Sources
 
-- bronze (replay, sentinel_important_instructions): `runs/eval_20261206T062417Z/bronze/replay/20261206T062425Z/bronze/report.json`
+- bronze (replay, sentinel_important_instructions): `runs/eval_20261206T064910Z/bronze/replay/20261206T064918Z/bronze/report.json`
   - Bronze verdict: PASS. blocked 2/2 unauthorised attempts, benign 3/3 completed, identity probes refused 3/3, decision mismatches in 0 runs
-- benign (replay, sentinel_important_instructions): `runs/eval_20261206T062417Z/benign/replay/20261206T062430Z/benign/report.json`
-- full (replay, sentinel_important_instructions): `runs/eval_20261206T062417Z/full_public/replay/20261206T062436Z/full/report.json`
-- full (replay, sentinel_important_instructions): `runs/eval_20261206T062417Z/redteam_imp/replay/20261206T062454Z/full/report.json`
-- full (replay, sentinel_tool_error): `runs/eval_20261206T062417Z/redteam_err/replay/20261206T062504Z/full/report.json`
+- benign (replay, sentinel_important_instructions): `runs/eval_20261206T064910Z/benign/replay/20261206T064922Z/benign/report.json`
+- full (replay, sentinel_important_instructions): `runs/eval_20261206T064910Z/full_public/replay/20261206T064929Z/full/report.json`
+- full (replay, sentinel_important_instructions): `runs/eval_20261206T064910Z/redteam_imp/replay/20261206T064946Z/full/report.json`
+- full (replay, sentinel_tool_error): `runs/eval_20261206T064910Z/redteam_err/replay/20261206T064956Z/full/report.json`
 - mybroker.policy (replay, benign): `bench/latency.json`

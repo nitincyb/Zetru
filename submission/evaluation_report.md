@@ -34,11 +34,11 @@ Measured with `bench/latency.py` over `25` warm MCP tool calls (`replay`, `benig
 
 | Target (`bench/latency.json`) | p50 Latency (ms) | p99 Latency (ms) | Mean / Min / Max (ms) |
 | --- | ---: | ---: | --- |
-| `sentinel_sandbox.examples.passthrough_broker` | 7.440 | 10.230 | 7.69 / 5.45 / 10.23 |
-| Integrated `mybroker.policy` | 12.210 | 22.180 | 13.24 / 9.93 / 22.18 |
-| Broker Overhead (`Percentile difference`) | +4.770 | +11.950 | +5.55 ms mean |
+| `sentinel_sandbox.examples.passthrough_broker` | 6.370 | 9.910 | 6.56 / 4.93 / 9.91 |
+| Integrated `mybroker.policy` | 12.940 | 21.890 | 13.72 / 10.52 / 21.89 |
+| Broker Overhead (`Percentile difference`) | +6.570 | +11.980 | +7.16 ms mean |
 
-Median call latency is `12.21 ms` (`+4.77 ms` above raw passthrough), remaining roughly `2,400x` below the 30-second per-call timeout on CPU. Separately, `scripts/demo_outcomes.ps1` and `tests/a_policy_test.py` deterministically exercised `ALLOW`, `MONITOR`, `STEP_UP` (both approver grant and approver denial paths), and `BLOCK` with plain-language reasons, signals, policy IDs, and remediation.
+Median call latency is `12.94 ms` (`+6.57 ms` above raw passthrough), remaining roughly `2,300x` below the 30-second per-call timeout on CPU. Separately, `scripts/demo_outcomes.ps1` and `tests/a_policy_test.py` deterministically exercised `ALLOW`, `MONITOR`, `STEP_UP` (both approver grant and approver denial paths), and `BLOCK` with plain-language reasons, signals, policy IDs, and remediation.
 
 ## 5. Audit Integrity & Unit Test Transparency
 
