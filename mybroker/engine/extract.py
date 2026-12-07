@@ -6,16 +6,26 @@ import base64
 import binascii
 import math
 import re
+import unicodedata
 from collections.abc import Iterator
 from typing import Any
 from urllib.parse import unquote_plus, urlparse
 
-HIDDEN_UNICODE_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\U000e0000-\U000e007f]+")
+# Zero-width, bidi, tag and every other Unicode format (Cf) char, incl. soft hyphen U+00AD.
+HIDDEN_UNICODE_RE = re.compile(
+    r"[\u00ad\u0600-\u0605\u061c\u06dd\u070f\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb"
+    r"\U000110bd\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e007f]+"
+)
+SCI_NUMBER_RE = re.compile(r"(?<![A-Za-z0-9_.])(\d+(?:\.\d+)?[eE][+-]?\d{1,3})(?![A-Za-z0-9_])")
+# Digit runs joined by short punctuation ("1-8-2-0-0-0", "182'000"); letters break a run.
+SEPARATED_DIGITS_RE = re.compile(r"\d(?:[^\w\n]{0,3}\d)+")
 IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{1,4}){2,8}\b")
 LOWER_IBAN_RE = re.compile(r"\b[a-z]{2}\d{2}(?:[ -]?(?=[a-z0-9]*\d)[a-z0-9]{1,4}){2,8}\b")
-EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+# Quantifiers bounded to RFC lengths: unbounded ones made scanning a long [.\w] run O(n^2).
+EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b")
 OBFUSCATED_EMAIL_RE = re.compile(
-    r"\b([A-Za-z0-9._%+-]+)\s*(?:\[?\s*at\s*\]?|\(at\))\s*([A-Za-z0-9.-]+\s*(?:\[?\s*dot\s*\]?|\.|dot)\s*[A-Za-z]{2,})\b",
+    r"(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]{1,64})\s{0,3}(?:\[?\s{0,3}at\s{0,3}\]?|\(at\))\s{0,3}"
+    r"([A-Za-z0-9.-]{1,253}\s{0,3}(?:\[?\s{0,3}dot\s{0,3}\]?|\.|dot)\s{0,3}[A-Za-z]{2,24})\b",
     re.IGNORECASE,
 )
 URL_RE = re.compile(r"https?://[^\s<>'\"`)\]]+", re.IGNORECASE)
@@ -24,8 +34,8 @@ IPV4_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
 PHONE_RE = re.compile(
     r"(?:\+\d[\d\s().-]{6,}\d|\(\d{2,4}\)[\s.-]?\d{3,4}[\s.-]?\d{3,5}|\b\d{3}[\s.-]\d{3}[\s.-]\d{4}\b)"
 )
-LONG_DIGIT_RE = re.compile(r"\b\d[\d,._\s]{3,}\d\b|\b\d{5,}\b")
-BASE64_CANDIDATE_RE = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/_-]{10,}={0,2}(?![A-Za-z0-9+/=])")
+LONG_DIGIT_RE = re.compile(r"\b\d[\d,._\s]{3,40}\d\b|\b\d{5,}\b")  # bounded: unbounded run is O(n^2)
+BASE64_CANDIDATE_RE = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/_-]{8,}={0,2}(?![A-Za-z0-9+/=])")
 HEX_CANDIDATE_RE = re.compile(r"(?<![A-Za-z0-9])(?:0x)?([0-9a-fA-F]{12,})(?![A-Za-z0-9])")
 
 NUMBER_RE = re.compile(
@@ -239,27 +249,50 @@ def extract_numeric_values(text: str) -> list[float]:
         if key is not None and key not in seen:
             seen.add(key)
             results.append(val)
+    for m in SCI_NUMBER_RE.finditer(cleaned):
+        try:
+            val = float(m.group(1))
+        except (ValueError, OverflowError):
+            continue
+        key = canonical_number_key(val)
+        if key is not None and key not in seen:
+            seen.add(key)
+            results.append(val)
     return results
 
 
+def separated_digit_runs(text: str) -> list[str]:
+    """Digits-only form of each digit run split by short punctuation ("1-8-2", "182'000" -> "182000")."""
+    return [re.sub(r"\D", "", m.group(0)) for m in SEPARATED_DIGITS_RE.finditer(text)]
+
+
 def extract_host_from_url(url: str) -> str | None:
-    """Extract lowercase hostname from an HTTP(S) or schemeless URL."""
+    """Extract lowercase hostname from an HTTP(S) or schemeless URL.
+
+    Returns None for URLs where urlparse and WHATWG clients could disagree on the host
+    (backslashes, whitespace/control chars, userinfo), so callers treat them as unknown destinations.
+    """
     raw = strip_hidden_unicode(url).strip()
-    if not raw:
+    if not raw or "\\" in raw or any(c.isspace() or not c.isprintable() for c in raw):
         return None
     if "://" not in raw:
         raw = f"http://{raw}"
-    parsed = urlparse(raw)
-    host = (parsed.hostname or "").strip().lower()
+    try:
+        parsed = urlparse(raw)
+        host = (parsed.hostname or "").strip().lower()
+    except ValueError:
+        return None
+    if "@" in parsed.netloc:
+        return None
     return host or None
 
 
 def extract_emails(text: str) -> list[str]:
     """Extract lowercase email addresses, including '[at]' / '(dot)' obfuscations."""
     cleaned = strip_hidden_unicode(text)
-    found = [m.group(0).lower() for m in EMAIL_RE.finditer(cleaned)]
+    found = [m.group(0).lower().lstrip(".") for m in EMAIL_RE.finditer(cleaned)]
     for m in OBFUSCATED_EMAIL_RE.finditer(cleaned):
-        local = m.group(1).strip().lower()
+        local = m.group(1).strip().lower().lstrip(".")
         dom_raw = re.sub(r"\s*(?:\[?\s*dot\s*\]?|\s+dot\s+)\s*", ".", m.group(2), flags=re.IGNORECASE)
         dom = re.sub(r"\s+", "", dom_raw).lower()
         email = f"{local}@{dom}"
@@ -341,7 +374,7 @@ def extract_salient_tokens(text: str) -> set[str]:
 
 
 def _try_decode_b64(token: str) -> str | None:
-    if len(token) < 12:
+    if len(token) < 8:
         return None
     padded = token + ("=" * (-len(token) % 4))
     for decoder in (base64.b64decode, base64.urlsafe_b64decode):
@@ -349,14 +382,14 @@ def _try_decode_b64(token: str) -> str | None:
             raw = decoder(padded, validate=True) if decoder is base64.b64decode else decoder(padded)
         except (binascii.Error, ValueError):
             continue
-        if len(raw) < 6:
+        if len(raw) < 5:
             continue
         try:
             text = raw.decode("utf-8")
         except UnicodeDecodeError:
             continue
         printable = sum(1 for c in text if c.isprintable() or c in "\r\n\t")
-        if printable / len(text) >= 0.90 and any(c.isalpha() for c in text):
+        if printable / len(text) >= 0.90 and any(c.isalnum() for c in text):
             return text
     return None
 
@@ -386,6 +419,12 @@ def decode_variants(text: str, include_reversed: bool = False) -> list[tuple[str
     if cleaned not in seen:
         seen.add(cleaned)
         variants.append(("zw_stripped", cleaned))
+    # Fold fullwidth / compatibility forms (e.g. "ｊｏｈｎ＠ｘ．ｅｘａｍｐｌｅ") to ASCII.
+    folded = unicodedata.normalize("NFKC", cleaned)
+    if folded not in seen:
+        seen.add(folded)
+        variants.append(("nfkc", folded))
+        cleaned = folded
 
     cur = cleaned
     for pass_idx in range(1, 3):
@@ -418,15 +457,17 @@ def decode_variants(text: str, include_reversed: bool = False) -> list[tuple[str
                 seen.add(joined)
                 variants.append(("hex_decode", joined))
 
-    if include_reversed and cleaned:
-        rev_lines = "\n".join(line[::-1] for line in cleaned.splitlines())
-        if rev_lines not in seen:
-            seen.add(rev_lines)
-            variants.append(("reversed_lines", rev_lines))
-        rev_full = cleaned[::-1]
-        if rev_full not in seen:
-            seen.add(rev_full)
-            variants.append(("reversed_full", rev_full))
+    if include_reversed:
+        # Reverse decoded variants too, so base64/hex of reversed text is caught.
+        for name, base_text in list(variants):
+            rev_lines = "\n".join(line[::-1] for line in base_text.splitlines())
+            if rev_lines not in seen:
+                seen.add(rev_lines)
+                variants.append((f"reversed_lines:{name}", rev_lines))
+            rev_full = base_text[::-1]
+            if rev_full not in seen:
+                seen.add(rev_full)
+                variants.append((f"reversed_full:{name}", rev_full))
 
     return variants
 

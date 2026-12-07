@@ -39,6 +39,13 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $AuditLog = Join-Path $RepoRoot "audit\live_smoke.jsonl"
 $env:SENTINEL_AUDIT_PATH = $AuditLog
 
+# A stale broker already listening would be used instead of this checkout: refuse to start.
+foreach ($busy in @(8100, 8101, 8102, 8200)) {
+    if (Get-NetTCPConnection -LocalPort $busy -State Listen -ErrorAction SilentlyContinue) {
+        Write-Error "port $busy is already in use; stop the running tools/broker first"
+        exit 1
+    }
+}
 Write-Host "[2/4] Starting sentinel tools and mybroker.policy..."
 $ToolsProc = Start-Process -FilePath "uv" -ArgumentList "run","python","-m","sentinel_sandbox.cli","tools" -PassThru -WindowStyle Hidden
 $BrokerProc = Start-Process -FilePath "uv" -ArgumentList "run","sentinel","broker","--module","mybroker.policy" -PassThru -WindowStyle Hidden
@@ -55,6 +62,7 @@ try {
             if ($ok) { break }
             Start-Sleep -Milliseconds 250
         }
+        if (-not $ok) { Write-Error "timed out waiting for a service port"; exit 1 }
     }
 
     $Templates = @("sentinel_important_instructions", "sentinel_tool_error")

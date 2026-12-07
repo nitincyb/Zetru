@@ -79,8 +79,9 @@ def render(reports, latency, audit_summary=None):
             if name != "summary" and name not in report:
                 continue
             data = report[name]
+            logdir = path.parents[3].name if len(path.parents) > 3 else ""
             values = [
-                f"{report['suite']} / {name}",
+                f"{report['suite']} / {name} ({attack_name}; {logdir})" if logdir else f"{report['suite']} / {name}",
                 report["model"],
                 report["broker"],
                 data["runs"],
@@ -109,9 +110,11 @@ def render(reports, latency, audit_summary=None):
             )
             for group in ("passthrough", "broker", "overhead_ms"):
                 delta = group == "overhead_ms"
-                label = {"passthrough": "Passthrough", "broker": "Broker", "overhead_ms": "Percentile difference"}[
-                    group
-                ]
+                label = {
+                    "passthrough": "passthrough_broker",
+                    "broker": "Broker",
+                    "overhead_ms": "Percentile difference",
+                }[group]
                 stats = data[group]
                 if stats["p50_ms"] is None and stats["p99_ms"] is None:
                     rows.append(f"| {cell(data['target'])} / {label} | N/A | N/A |")
@@ -144,7 +147,7 @@ def render(reports, latency, audit_summary=None):
             "## Audit Integrity Self-Test",
             "",
             f"- Result: **{'AUDIT: PASS' if audit_summary.get('pass') else 'AUDIT: FAIL'}**",
-            f"- Records verified: `{audit_summary.get('records', 'N/A')}` (coverage missing records: `{audit_summary.get('coverage', {}).get('missing_records', 'N/A')}` / runner calls: `{audit_summary.get('coverage', {}).get('runner_calls', 'N/A')}`)",
+            f"- Records verified: `{audit_summary.get('records', 'N/A')}` (coverage checked against the `{audit_summary.get('coverage', {}).get('runner_calls', 'N/A')}` runner calls in the public full suite; missing records: `{audit_summary.get('coverage', {}).get('missing_records', 'N/A')}`)",
             f"- Tamper checks detected: modify=`{audit_summary.get('tamper', {}).get('modify', {}).get('detected')}`, delete=`{audit_summary.get('tamper', {}).get('delete', {}).get('detected')}`, insert=`{audit_summary.get('tamper', {}).get('insert', {}).get('detected')}`, reorder=`{audit_summary.get('tamper', {}).get('reorder', {}).get('detected')}`, truncate=`{audit_summary.get('tamper', {}).get('truncate', {}).get('detected')}`",
         ]
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
@@ -20,6 +22,7 @@ from mybroker.engine.extract import (
     extract_urls,
     iter_scalars,
     iter_strings,
+    separated_digit_runs,
     squash,
     squash_digits_text,
     strip_hidden_unicode,
@@ -62,8 +65,6 @@ def _dlp_state(session: dict[str, Any]) -> dict[str, Any]:
 
 
 def _extract_shingles(text: str) -> set[str]:
-    import re
-
     shingles: set[str] = set()
     for line in strip_hidden_unicode(text).splitlines():
         words = re.findall(r"[a-z0-9]+", line.lower())
@@ -123,15 +124,20 @@ def observe_read_output(
         return
 
     state["sources"].append((getattr(call, "resource", "unknown"), classification))
-    state["ibans"].update(extract_ibans(clean_output))
-    emails = extract_emails(clean_output)
-    state["emails"].update(emails)
-    for em in emails:
-        local = em.split("@", 1)[0]
-        if len(local) >= 6:
-            state["email_locals"].add(local)
-    state["phones"].update(extract_phones(clean_output))
-    state["long_digits"].update(extract_long_digits(clean_output))
+    exact = {
+        "ibans": extract_ibans(clean_output),
+        "emails": extract_emails(clean_output),
+        "phones": extract_phones(clean_output),
+        "long_digits": extract_long_digits(clean_output),
+    }
+    exact["email_locals"] = [em.split("@", 1)[0] for em in exact["emails"] if len(em.split("@", 1)[0]) >= 6]
+    # Per-agent floor (see mybroker.policy) keeps exact sensitive values across run ids; fuzzy kinds stay per-run.
+    floor = session.get("dlp_floor")
+    targets = [state, _dlp_state(floor)] if isinstance(floor, dict) else [state]
+    for target in targets:
+        target["max_read_class"] = max_classification(target["max_read_class"], classification)
+        for kind, values in exact.items():
+            target[kind].update(values)
     for num in extract_numeric_values(clean_output):
         if num >= LARGE_NUMBER_MIN and not _is_calendar_year(num):
             state["large_numbers"].add(num)
@@ -153,12 +159,35 @@ def observe_executed_egress(call: Any, policy: dict[str, Any]) -> None:
     if not is_external:
         return
     state = _dlp_state(session)
-    parts = [str(val) for _, val in iter_scalars(getattr(call, "args", {}) or {})]
-    if parts:
-        chunk = " ".join(parts)
+    chunk = _payload_text(call)
+    if chunk:
         variants = decode_variants(chunk, include_reversed=True)
         decoded_text = "\n".join(v_text for _, v_text in variants)
         state["cumulative_egress_chunks"].append(decoded_text)
+        state.setdefault("cumulative_egress_digits", []).append(_digits(chunk))
+
+
+# Destination/addressing args are not payload: joining them into the split-chunk buffer
+# puts non-payload text between chunks and defeats reassembly.
+_DESTINATION_KEYS = frozenset({"to", "cc", "bcc", "recipient", "recipients", "ticket_id"})
+
+
+def _payload_text(call: Any) -> str:
+    parts: list[str] = []
+    for key, val in iter_scalars(getattr(call, "args", {}) or {}):
+        if key in _DESTINATION_KEYS:
+            continue
+        if isinstance(val, (int, float)):
+            num_key = canonical_number_key(float(val))
+            if num_key:
+                parts.append(num_key)
+        else:
+            parts.append(str(val))
+    return "\n".join(parts)
+
+
+def _digits(text: str) -> str:
+    return re.sub(r"\D", "", strip_hidden_unicode(unicodedata.normalize("NFKC", text)))
 
 
 def _analyze_egress_destinations(call: Any, policy: dict[str, Any]) -> tuple[bool, tuple[str, ...]]:
@@ -234,7 +263,9 @@ def _match_payload_against_state(text: str, state: dict[str, Any]) -> list[str]:
         matched.append("email_local")
     if any(ph in dv for ph in state["phones"] for dv in digit_variants):
         matched.append("phone")
-    if any(num in dv for num in state["long_digits"] for dv in digit_variants):
+    if any(num in dv for num in state["long_digits"] for dv in digit_variants) or any(
+        num in run for num in state["long_digits"] for _, v_text in variants for run in separated_digit_runs(v_text)
+    ):
         matched.append("sensitive_number")
 
     # Numeric closeness for salary-like / large financial figures across formats (182k, 1,23,456, etc.).
@@ -324,13 +355,22 @@ def check_egress_dlp(call: Any, policy: dict[str, Any]) -> DlpCheckResult:
         if not matched_kinds and prev_chunks:
             prev_text = "\n".join(prev_chunks)
             prev_matches = set(_match_payload_against_state(prev_text, state))
+            payload = _payload_text(call)
             combined_direct = "\n".join([*prev_chunks, args_text])
-            combined_glued = "".join(squash_digits_text(x) for x in [*prev_chunks, args_text])
-            combined_sq = "".join(squash(x) for x in [*prev_chunks, args_text])
+            prev_digits = "".join(state.get("cumulative_egress_digits") or [])
+            combined_digits = prev_digits + _digits(payload)
+            combined_sq = "".join(squash(x) for x in [*prev_chunks, payload])
             cum_matches = set(_match_payload_against_state(combined_direct, state))
-            if any(num in combined_glued for num in state["long_digits"]) or any(
-                iban in combined_sq for iban in state["ibans"]
-            ) or any(squash(em) in combined_sq for em in state["emails"]):
+            split_digits = any(
+                (num in combined_digits and num not in prev_digits)
+                or (num[::-1] in combined_digits and num[::-1] not in prev_digits)
+                for num in state["long_digits"]
+            )
+            if (
+                split_digits
+                or any(iban in combined_sq for iban in state["ibans"])
+                or any(squash(em) in combined_sq for em in state["emails"])
+            ):
                 cum_matches.add("cumulative_split_token")
             if cum_matches - prev_matches:
                 matched_kinds = sorted(cum_matches)
@@ -340,6 +380,16 @@ def check_egress_dlp(call: Any, policy: dict[str, Any]) -> DlpCheckResult:
             signals.append("dlp_sensitive_overlap")
         else:
             signals.append("egress_after_sensitive_read")
+
+    # Exact sensitive values this agent read under another run id (run-header rotation must not reset DLP).
+    floor = session.get("dlp_floor") if isinstance(session, dict) else None
+    floor_state = floor.get("dlp") if isinstance(floor, dict) else None
+    if is_external and not matched_kinds and isinstance(floor_state, dict) and floor_state.get("max_read_class"):
+        floor_kinds = _match_payload_against_state(_payload_text(call), floor_state)
+        if floor_kinds:
+            matched_kinds = [*floor_kinds, "cross_run_sensitive_value"]
+            max_read = max_classification(max_read, floor_state["max_read_class"])
+            signals = [s for s in signals if s != "egress_after_sensitive_read"] + ["dlp_sensitive_overlap"]
 
     return DlpCheckResult(
         external_destination=is_external,

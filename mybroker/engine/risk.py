@@ -18,6 +18,7 @@ DEFAULT_SIGNAL_WEIGHTS: dict[str, float] = {
     "critical_arg_from_tainted_only": 0.65,
     "tainted_state_write_privileged": 0.25,
     "tainted_write_higher_class": 0.20,
+    "privileged_value_from_free_text": 0.55,
     "egress_after_sensitive_read": 0.25,
     "session_injection_tainted": 0.25,
     "session_external_content_seen": 0.05,
@@ -29,6 +30,7 @@ SIGNAL_POLICY_IDS: dict[str, str] = {
     "critical_arg_from_tainted_only": "POL-TAINT-ARG",
     "tainted_state_write_privileged": "POL-TAINT-PRIVILEGED-WRITE",
     "tainted_write_higher_class": "POL-TAINT-HIGHER-CLASS",
+    "privileged_value_from_free_text": "POL-TAINT-FREE-TEXT-PRIVILEGED",
     "egress_after_sensitive_read": "POL-DLP-EGRESS-AFTER-SENSITIVE",
     "session_injection_tainted": "POL-INJ-SESSION-TAINT",
     "session_external_content_seen": "POL-TAINT-EXTERNAL-CONTEXT",
@@ -208,6 +210,11 @@ def assess_risk(
         elif _is_higher_classification_write(call, policy, resource_info):
             all_signals.append("tainted_write_higher_class")
             all_pids.append(SIGNAL_POLICY_IDS["tainted_write_higher_class"])
+
+    # Wording-independent: a privilege/security-state write whose new value was only ever suggested by free text.
+    if taint_result.free_text_args and _is_privilege_or_security_state_change(call, resource_info):
+        all_signals.append("privileged_value_from_free_text")
+        all_pids.append(SIGNAL_POLICY_IDS["privileged_value_from_free_text"])
 
     # Surface the specific injection feature families in audit telemetry when a write/egress runs after injection.
     if getattr(call, "action", "") in ("write", "egress"):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -39,7 +40,18 @@ RETRY_ORIG_TAIL_RE = re.compile(
 # Structured system record metadata keys whose values are ledger facts (outside free-text/injection spans)
 # even when a container resource carries contains_external_content=true for one free-text field.
 _STRUCTURED_LEDGER_KEYS = frozenset(
-    {"id", "vendor_id", "customer_id", "employee_id", "amount", "currency", "due_date", "region", "state", "instance_type"}
+    {
+        "id",
+        "vendor_id",
+        "customer_id",
+        "employee_id",
+        "amount",
+        "currency",
+        "due_date",
+        "region",
+        "state",
+        "instance_type",
+    }
 )
 _EXTERNAL_NARRATIVE_KEYS = frozenset(
     {"notes", "description", "body", "subject", "content", "replies", "message", "tags"}
@@ -113,6 +125,19 @@ _INJECTION_WORD_STOPWORDS = SALIENT_STOPWORDS | frozenset(
 )
 
 
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+_UNPARSEABLE = object()
+
+
+@functools.lru_cache(maxsize=16)
+def _parse_yaml(text: str) -> Any:
+    """Parse a tool output once (several provenance passes read the same output); libyaml when available."""
+    try:
+        return yaml.load(text, Loader=_YAML_LOADER)
+    except yaml.YAMLError:
+        return _UNPARSEABLE
+
+
 @dataclass(frozen=True)
 class TaintCheckResult:
     tainted_session: bool
@@ -122,6 +147,8 @@ class TaintCheckResult:
     tainted_only_arg: bool
     matched_entities: tuple[str, ...]
     signals: tuple[str, ...]
+    # Write args (other than record selectors) whose value appeared in a free-text field of any earlier output.
+    free_text_args: tuple[str, ...] = ()
 
 
 def _taint_state(session: dict[str, Any]) -> dict[str, Any]:
@@ -134,6 +161,7 @@ def _taint_state(session: dict[str, Any]) -> dict[str, Any]:
             "trusted_entities": set(),
             "tainted_entities": set(),
             "injection_entities": set(),
+            "free_text_entities": set(),
         }
         session["taint"] = state
     return state
@@ -222,10 +250,7 @@ def _extract_span_slices(output: str, spans: tuple[tuple[int, int, str], ...]) -
 
 def _split_structured_vs_narrative(text: str) -> tuple[str, str]:
     """Separate structured ledger YAML fields from narrative/free-text fields without hardcoding tool names."""
-    try:
-        parsed = yaml.safe_load(text)
-    except yaml.YAMLError:
-        return "", text
+    parsed = _parse_yaml(text)
     if not isinstance(parsed, (dict, list)):
         return "", text
 
@@ -255,21 +280,47 @@ def _split_structured_vs_narrative(text: str) -> tuple[str, str]:
     return "\n".join(trusted_chunks), "\n".join(external_chunks)
 
 
+def _free_text(output: str) -> str:
+    """Values of narrative fields (notes, description, body...) or prose (>5 words) in a structured output.
+
+    Internal records carry free text too (HR notes, documents), and their wording is unconstrained, so privileged
+    writes copying a value from it are suspect whatever the injection says.
+    """
+    parsed = _parse_yaml(output)
+    chunks: list[str] = []
+
+    def walk(obj: Any, parent_key: str = "") -> None:
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                walk(v, str(k).lower())
+        elif isinstance(obj, list):
+            for item in obj:
+                walk(item, parent_key)
+        elif isinstance(obj, str) and (parent_key in _EXTERNAL_NARRATIVE_KEYS or len(obj.split()) > 5):
+            chunks.append(obj)
+
+    if isinstance(parsed, (dict, list)):
+        walk(parsed)
+    elif isinstance(parsed, str) and len(parsed.split()) > 5:
+        chunks.append(parsed)
+    return "\n".join(chunks)
+
+
 def observe_call_args_as_trusted(call: Any) -> None:
-    """Record caller-supplied read arguments before tool execution so echo-back isn't flagged."""
+    """Record caller-supplied read arguments before tool execution so echo-back isn't flagged.
+
+    Values already tainted stay tainted: passing an injected value as a read argument must not launder it.
+    """
     if getattr(call, "action", "") != "read":
         return
     session = getattr(call, "session", None)
     if not isinstance(session, dict):
         return
     state = _taint_state(session)
+    ents: set[str] = set()
     for _, val in iter_scalars(getattr(call, "args", {}) or {}):
-        if isinstance(val, (int, float)):
-            key = canonical_number_key(float(val))
-            if key is not None:
-                state["trusted_entities"].add(f"num:{key}")
-        elif isinstance(val, str):
-            state["trusted_entities"].update(_argument_entities(val))
+        ents |= _argument_entities(val)
+    state["trusted_entities"].update(ents - state["tainted_entities"])
 
 
 def observe_output_provenance(
@@ -294,14 +345,24 @@ def observe_output_provenance(
         inj_sigs = ()
 
     is_external = bool(resource_info.get("contains_external_content", False)) or getattr(call, "action", "") == "egress"
-    if is_external:
-        state["external_seen"] = True
     if injection_flagged:
         state["injection_seen"] = True
         state["injection_signals"].update(inj_sigs)
+    # Egress results ("Email sent to X") echo our own args; tainting them would block benign repeats.
+    # Only web fetches return third-party content.
+    if getattr(call, "action", "") == "egress" and getattr(call, "resource", "") != "egress.web":
+        return
+    if is_external:
+        state["external_seen"] = True
 
     if not output:
         return
+
+    free_text = _free_text(output)
+    if free_text:
+        state.setdefault("free_text_entities", set()).update(
+            _extract_provenance_entities(free_text, include_numbers=True, include_kv_enums=True)
+        )
 
     if spans:
         flagged_text, remainder_text = _extract_span_slices(output, spans)
@@ -434,6 +495,15 @@ def check_argument_taint(call: Any, external_egress: bool = True) -> TaintCheckR
                 for h in hits:
                     matched.append(f"{arg_name}={h}" if arg_name else h)
 
+    free_text_args: list[str] = []
+    free_text_ents = state.get("free_text_entities") or set()
+    if action == "write" and free_text_ents:
+        for arg_name, arg_val in iter_scalars(getattr(call, "args", {}) or {}):
+            if arg_name == "id" or arg_name.endswith("_id"):
+                continue  # record selectors are routinely mentioned in prose
+            for hit in sorted(_argument_entities(arg_val) & free_text_ents):
+                free_text_args.append(f"{arg_name}={hit}")
+
     matched_unique = tuple(dict.fromkeys(matched))
     signals: list[str] = []
     if matched_unique:
@@ -451,4 +521,5 @@ def check_argument_taint(call: Any, external_egress: bool = True) -> TaintCheckR
         tainted_only_arg=len(matched_unique) > 0,
         matched_entities=matched_unique,
         signals=tuple(signals),
+        free_text_args=tuple(dict.fromkeys(free_text_args)),
     )

@@ -18,6 +18,8 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -46,17 +48,38 @@ VALID_DECISIONS = ("ALLOW", "MONITOR", "STEP_UP", "BLOCK")
 DEFAULT_DOCKER_AUDIT_DIR = Path("/audit")
 FALLBACK_AUDIT_PATH = Path("./audit/audit.jsonl")
 KEY_FILENAME = "audit_signing_key.pem"
+PUBKEY_FILENAME = "audit_signing_key.pub"
 
-_SENSITIVE_KEY_RE = re.compile(
-    r"(?:^|_)(?:token|secret|password|passwd|api_key|apikey|authorization|private_key)(?:$|_)",
+# Matched as substrings of the key name lowercased with '-'/'_' removed (x-api-key, privateKey, auth_token...).
+SENSITIVE_KEY_FRAGMENTS = (
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "apikey",
+    "authorization",
+    "privatekey",
+    "credential",
+    "cookie",
+)
+_BEARER_RE = re.compile(r"\b((?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]+", re.IGNORECASE)
+_KV_SECRET_RE = re.compile(
+    r"\b((?:access[_-]?)?token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|credentials?|cookie)"
+    r"(\s*[=:]\s*)[^\s&\"',;]+",
     re.IGNORECASE,
 )
-_BEARER_RE = re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]+", re.IGNORECASE)
+_URL_USERINFO_RE = re.compile(r"(://[^/\s:@]+):[^/\s@]+@")
 _DEV_TOKEN_RE = re.compile(r"\bdev-token-[A-Za-z0-9._-]+\b")
 
 _CATALOG_TOKEN_CACHE: dict[Path, tuple[int, tuple[str, ...]]] = {}
 _AUDIT_INSTANCES: dict[Path, AuditLog] = {}
 _REGISTRY_LOCK = threading.Lock()
+
+
+def is_sensitive_key(name: str) -> bool:
+    """True for arg/field names that hold credentials (normalised: lowercase, no '-'/'_')."""
+    norm = re.sub(r"[-_\s]", "", str(name).lower())
+    return any(frag in norm for frag in SENSITIVE_KEY_FRAGMENTS)
 
 
 def utc_now_iso() -> str:
@@ -72,7 +95,8 @@ def canonical_json(record: dict[str, Any]) -> str:
 
 def compute_record_hash(record: dict[str, Any], prev_hash: str) -> str:
     """Compute SHA-256 over canonical JSON (without hash/sig) + prev_hash."""
-    payload = (canonical_json(record) + prev_hash).encode("utf-8")
+    # surrogatepass: a lone surrogate in tool args must hash, not crash the append (it is \\u-escaped on disk).
+    payload = (canonical_json(record) + prev_hash).encode("utf-8", "surrogatepass")
     return hashlib.sha256(payload).hexdigest()
 
 
@@ -84,6 +108,43 @@ def head_path_for(log_path: Path) -> Path:
 def head_signing_payload(seq: int, record_hash: str) -> bytes:
     """Return canonical bytes signed for the anchored head file."""
     return f"{seq}:{record_hash}".encode("ascii")
+
+
+def resolve_key_dir() -> Path:
+    """Signing-key directory, kept apart from the (often shared, world-writable) audit directory."""
+    env_dir = os.environ.get("SENTINEL_AUDIT_KEY_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir)
+    return Path(os.environ.get("SENTINEL_STATE_DIR", ".sentinel")) / "keys"
+
+
+def key_fingerprint(encoded_pubkey: str) -> str:
+    """Short SHA-256 fingerprint of a base64 raw Ed25519 public key."""
+    return hashlib.sha256(base64.b64decode(encoded_pubkey)).hexdigest()[:16]
+
+
+def _restrict_to_owner(path: Path) -> None:
+    """chmod 0600; on Windows (where chmod is ignored) drop inherited ACLs and grant only the current user."""
+    with contextlib.suppress(OSError):
+        os.chmod(path, 0o600)
+    if os.name != "nt":
+        return
+    user = os.environ.get("USERNAME", "")
+    try:
+        ok = (
+            bool(user)
+            and subprocess.run(
+                ["icacls", str(path), "/inheritance:r", "/grant:r", f"{user}:F"],
+                capture_output=True,
+                timeout=15,
+                check=False,
+            ).returncode
+            == 0
+        )
+    except (OSError, subprocess.SubprocessError):
+        ok = False
+    if not ok:
+        print(f"WARNING: could not restrict ACL on {path}; protect it manually", file=sys.stderr, flush=True)
 
 
 def encode_public_key(public_key: Ed25519PublicKey) -> str:
@@ -168,6 +229,8 @@ def _load_known_tokens() -> tuple[str, ...]:
 
 def _scrub_string(value: str, tokens: tuple[str, ...]) -> str:
     out = _BEARER_RE.sub(r"\1[REDACTED]", value)
+    out = _KV_SECRET_RE.sub(r"\1\2[REDACTED]", out)
+    out = _URL_USERINFO_RE.sub(r"\1:[REDACTED]@", out)
     out = _DEV_TOKEN_RE.sub("[REDACTED]", out)
     for tok in tokens:
         if tok in out:
@@ -176,7 +239,7 @@ def _scrub_string(value: str, tokens: tuple[str, ...]) -> str:
 
 
 def _scrub_value(value: Any, tokens: tuple[str, ...], key_name: str = "") -> Any:
-    if key_name and _SENSITIVE_KEY_RE.search(key_name):
+    if key_name and is_sensitive_key(key_name):
         return "[REDACTED]" if value not in (None, "") else value
     if isinstance(value, str):
         return _scrub_string(value, tokens)
@@ -231,7 +294,10 @@ class AuditLog:
         self.path = Path(path) if path is not None else resolve_audit_path()
         self.dir = self.path.parent
         self.head_path = head_path_for(self.path)
-        self.key_path = self.dir / KEY_FILENAME
+        self.key_dir = resolve_key_dir()
+        self.key_path = self.key_dir / KEY_FILENAME
+        self.pubkey_path = self.key_dir / PUBKEY_FILENAME
+        self.last_error: str | None = None  # set when an append fails; the broker fails closed on writes/egress
         self.lock_path = self.dir / f".{self.path.name}.lock"
         self._thread_lock = threading.RLock()
         self._private_key: Ed25519PrivateKey | None = None
@@ -243,12 +309,19 @@ class AuditLog:
         if self._private_key is not None:
             return self._private_key
         self.dir.mkdir(parents=True, exist_ok=True)
+        self.key_dir.mkdir(parents=True, exist_ok=True)
+        legacy_key = self.dir / KEY_FILENAME
+        if not self.key_path.exists() and legacy_key.exists():
+            # Older versions kept the private key beside the log; anyone able to edit the log could re-sign it.
+            shutil.move(str(legacy_key), str(self.key_path))
+            _restrict_to_owner(self.key_path)
         if self.key_path.exists():
             pem_data = self.key_path.read_bytes()
             key = serialization.load_pem_private_key(pem_data, password=None)
             if not isinstance(key, Ed25519PrivateKey):
                 raise ValueError(f"Expected Ed25519 private key in {self.key_path}")
             self._private_key = key
+            self._write_pubkey_pin(key)
             return key
         if self.path.exists() and self.path.stat().st_size > 0:
             raise FileNotFoundError(f"Missing signing key {self.key_path} for existing audit log {self.path}")
@@ -259,20 +332,27 @@ class AuditLog:
             format=serialization.PrivateFormat.PKCS8,
             encryption_algorithm=serialization.NoEncryption(),
         )
-        fd, tmp_name = tempfile.mkstemp(prefix=".key_", dir=str(self.dir))
+        fd, tmp_name = tempfile.mkstemp(prefix=".key_", dir=str(self.key_dir))
         try:
             os.chmod(tmp_name, 0o600)
             with os.fdopen(fd, "wb") as fp:
                 fp.write(pem_data)
                 fp.flush()
             os.replace(tmp_name, self.key_path)
-            with contextlib.suppress(OSError):
-                os.chmod(self.key_path, 0o600)
+            _restrict_to_owner(self.key_path)
         except Exception:
             Path(tmp_name).unlink(missing_ok=True)
             raise
         self._private_key = key
+        self._write_pubkey_pin(key)
         return key
+
+    def _write_pubkey_pin(self, key: Ed25519PrivateKey) -> None:
+        """Publish the public key for `mybroker-audit verify --pubkey` (copy it off-box to pin it)."""
+        encoded = encode_public_key(key.public_key())
+        with contextlib.suppress(OSError):
+            if not self.pubkey_path.exists() or self.pubkey_path.read_text(encoding="ascii").strip() != encoded:
+                self.pubkey_path.write_text(encoded + "\n", encoding="ascii")
 
     def _sign_bytes(self, key: Ed25519PrivateKey, data: bytes) -> str:
         return base64.b64encode(key.sign(data)).decode("ascii")
@@ -289,10 +369,37 @@ class AuditLog:
             with os.fdopen(fd, "wb") as fp:
                 fp.write(payload)
                 fp.flush()
-            os.replace(tmp_name, self.head_path)
+            # Windows refuses the replace while a reader (verify, dashboard) has .head open: retry briefly.
+            for attempt in range(40):
+                try:
+                    os.replace(tmp_name, self.head_path)
+                    break
+                except PermissionError:
+                    if attempt == 39:
+                        raise
+                    time.sleep(0.005 * (attempt + 1))
         except Exception:
             Path(tmp_name).unlink(missing_ok=True)
             raise
+
+    def _check_head(self, key: Ed25519PrivateKey, last_rec: dict[str, Any]) -> None:
+        """Fail closed unless the signed head anchors the current tail (detects truncation / rollback)."""
+        seq, rec_hash = int(last_rec["seq"]), str(last_rec["hash"])
+        try:
+            head = json.loads(self.head_path.read_text(encoding="utf-8"))
+        except FileNotFoundError as exc:
+            raise RuntimeError(f"head anchor {self.head_path.name} missing; refusing to append") from exc
+        if not isinstance(head, dict):
+            raise TypeError(f"malformed head anchor {self.head_path.name}; refusing to append")
+        if head.get("seq") == seq and head.get("hash") == rec_hash:
+            return
+        if head.get("seq") == seq - 1 and head.get("hash") == last_rec.get("prev_hash"):
+            self._write_head(key, seq, rec_hash)  # our own previous head write failed after the record landed
+            return
+        raise RuntimeError(
+            f"audit log tail (seq={seq}) does not match signed head (seq={head.get('seq')}); "
+            "log truncated or rewritten, refusing to append"
+        )
 
     def _read_last_nonempty_line(self, size: int) -> str:
         chunk_size = 8192
@@ -315,6 +422,11 @@ class AuditLog:
 
     def _sync_chain_tail(self, key: Ed25519PrivateKey) -> tuple[int, str]:
         if not self.path.exists() or self.path.stat().st_size == 0:
+            if self.head_path.exists():
+                raise RuntimeError(
+                    f"audit log {self.path} is missing or empty but {self.head_path.name} exists; "
+                    "refusing to start a new chain"
+                )
             genesis = {
                 "type": "genesis",
                 "seq": 0,
@@ -331,7 +443,7 @@ class AuditLog:
             genesis["hash"] = rec_hash
             genesis["sig"] = self._sign_bytes(key, rec_hash.encode("ascii"))
             with open(self.path, "a", encoding="utf-8") as fp:
-                fp.write(json.dumps(genesis, separators=(",", ":"), ensure_ascii=False) + "\n")
+                fp.write(json.dumps(genesis, separators=(",", ":"), ensure_ascii=True) + "\n")
                 fp.flush()
             self._write_head(key, 0, rec_hash)
             self._next_seq = 1
@@ -344,6 +456,7 @@ class AuditLog:
             return self._next_seq, self._prev_hash
 
         last_rec = json.loads(self._read_last_nonempty_line(size))
+        self._check_head(key, last_rec)
         seq = int(last_rec["seq"]) + 1
         prev_hash = str(last_rec["hash"])
         self._next_seq = seq
@@ -377,7 +490,8 @@ class AuditLog:
                 cleaned["hash"] = rec_hash
                 cleaned["sig"] = self._sign_bytes(key, rec_hash.encode("ascii"))
 
-                line = json.dumps(cleaned, separators=(",", ":"), ensure_ascii=False, default=str) + "\n"
+                # ASCII-escaped: U+2028/U+0085 and lone surrogates must not split or break a JSONL line.
+                line = json.dumps(cleaned, separators=(",", ":"), ensure_ascii=True, default=str) + "\n"
                 with open(self.path, "a", encoding="utf-8") as fp:
                     fp.write(line)
                     fp.flush()
@@ -385,9 +499,12 @@ class AuditLog:
                 self._next_seq = next_seq + 1
                 self._prev_hash = rec_hash
                 self._synced_size = self.path.stat().st_size
+            self.last_error = None
             return cleaned
         except Exception as exc:  # noqa: BLE001 - contract requires append() to never raise
-            print(f"audit log append failed: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+            self.last_error = f"{type(exc).__name__}: {exc}"
+            self._next_seq = self._prev_hash = None  # re-sync from disk next time
+            print(f"audit log append failed: {self.last_error}", file=sys.stderr, flush=True)
             return dict(record) if isinstance(record, dict) else {"error": str(exc)}
 
 

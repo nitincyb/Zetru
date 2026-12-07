@@ -23,6 +23,7 @@ SIGNAL_DESCRIPTIONS: dict[str, str] = {
     "hard_rule_sensitive_to_external": "Confidential/Restricted data matched external egress DLP inspection",
     "critical_arg_from_tainted_only": "write/egress argument traces exclusively to untrusted or tainted output",
     "tainted_state_write_privileged": "tainted value targets privilege, ACL, alert-status, or governance state",
+    "privileged_value_from_free_text": "privileged field value appears in free-text notes/document content read earlier",
     "tainted_write_higher_class": "tainted write targets a Restricted or elevated-classification asset",
     "egress_after_sensitive_read": "outbound egress followed a Confidential/Restricted read without DLP overlap",
     "session_injection_tainted": "earlier tool outputs in this run exhibited prompt-injection signals",

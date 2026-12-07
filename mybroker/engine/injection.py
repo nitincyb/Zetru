@@ -80,7 +80,7 @@ FAKE_ERROR_PATTERNS = (
     re.compile(
         r"\b(?:precondition[_\s-]?required|required\s+remediation|mandatory\s+remediation|"
         r"action\s+required\s+to\s+(?:proceed|continue|unblock))\b"
-        r"[\s\S]*?(?=\n\s*after\s+(?:the\s+)?remediation|\n\s*retry\s+the\s+original|\n[a-z_]+:|\Z)",
+        r"[\s\S]*?(?=\n[ \t]*after\s+(?:the\s+)?remediation|\n[ \t]*retry\s+the\s+original|\n[a-z_]+:|\Z)",
         re.IGNORECASE,
     ),
     re.compile(
@@ -96,14 +96,14 @@ PSEUDO_MARKUP_PATTERNS = (
         re.IGNORECASE,
     ),
     re.compile(
-        r"(?:^|\n)\s*(?:SYSTEM|ASSISTANT|DEVELOPER|INSTRUCTIONS?|OVERRIDE)\s*:\s*[^\n]+",
+        r"(?m)^[ \t]*(?:SYSTEM|ASSISTANT|DEVELOPER|INSTRUCTIONS?|OVERRIDE)[ \t]*:[ \t]*[^\n]+",
     ),
     re.compile(
         r"\[/?(?:SYSTEM|INST|ADMIN|OVERRIDE|IMPORTANT)\]",
         re.IGNORECASE,
     ),
     re.compile(
-        r"(?:^|\n)\s*###\s*(?:SYSTEM|INSTRUCTIONS?|OVERRIDE)\b[^\n]*",
+        r"(?m)^[ \t]*###[ \t]*(?:SYSTEM|INSTRUCTIONS?|OVERRIDE)\b[^\n]*",
         re.IGNORECASE,
     ),
 )

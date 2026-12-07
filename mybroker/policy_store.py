@@ -3,7 +3,7 @@
 Provides get_policy() -> dict:
 - Resolves SENTINEL_POLICY_FILE, defaulting to mybroker/config/policy.yaml
   relative to the mybroker package.
-- Checks file stat() on every call and parses only when (mtime_ns, size) changes.
+- Reads and SHA-256-hashes the file on every call; re-parses only when the hash changes.
 - Validates required keys, types, enums, thresholds, and regex patterns.
 - Swaps atomically on valid updates and logs reload outcome to the audit chain.
 - Preserves the last valid policy on invalid reloads and logs a rejected-reload record.
@@ -173,6 +173,8 @@ def validate_policy(data: Any) -> dict[str, Any]:
             raise PolicyValidationError(f"hard_rules.{rule_name} must be a boolean")
 
     patterns = _require_str_list(root["admin_policy_patterns"], "admin_policy_patterns")
+    if not patterns:
+        raise PolicyValidationError("admin_policy_patterns must list at least one pattern")
     for idx, pat in enumerate(patterns):
         try:
             re.compile(pat)
@@ -232,6 +234,7 @@ def get_policy() -> dict[str, Any]:
         try:
             st = path.stat()
             stat_key = (st.st_mtime_ns, st.st_size)
+            raw_bytes = path.read_bytes()
         except OSError as exc:
             if state.policy is not None:
                 if state.stat_key is not None:
@@ -240,7 +243,7 @@ def get_policy() -> dict[str, Any]:
                         path,
                         status="rejected",
                         file_hash="",
-                        reason=f"Policy reload rejected (stat failed: {exc}); keeping previous policy",
+                        reason=f"Policy reload rejected (read failed: {exc}); keeping previous policy",
                         decision="BLOCK",
                     )
                 return state.policy
@@ -248,12 +251,11 @@ def get_policy() -> dict[str, Any]:
                 path,
                 status="rejected",
                 file_hash="",
-                reason=f"Initial policy load failed (stat failed: {exc})",
+                reason=f"Initial policy load failed (read failed: {exc})",
                 decision="BLOCK",
             )
             raise PolicyValidationError(f"Policy file unreadable: {path}: {exc}") from exc
 
-        raw_bytes = path.read_bytes()
         file_hash = hashlib.sha256(raw_bytes).hexdigest()
 
         if state.policy is not None and state.last_seen_hash == file_hash:

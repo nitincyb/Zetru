@@ -5,19 +5,25 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import os
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from mybroker.audit import (
     GENESIS_PREV_HASH,
     compute_record_hash,
     decode_public_key,
+    encode_public_key,
     head_path_for,
     head_signing_payload,
+    key_fingerprint,
 )
 
 
@@ -41,13 +47,43 @@ def _verify_ed25519(public_key, sig_b64: Any, payload: bytes) -> bool:
         return False
 
 
-def verify_log(log_path: Path) -> VerifyResult:
-    """Verify hash chain, Ed25519 signatures, sequence order, and anchored head file."""
+def load_pinned_pubkey(value: str | None) -> str | None:
+    """Resolve a pin (--pubkey value, else $SENTINEL_AUDIT_PUBKEY): a .pub/PEM file path or a base64 key."""
+    value = (value or os.environ.get("SENTINEL_AUDIT_PUBKEY", "")).strip()
+    if not value:
+        return None
+    path = Path(value)
+    text = path.read_text(encoding="utf-8").strip() if path.is_file() else value
+    if "BEGIN PUBLIC KEY" in text:
+        key = serialization.load_pem_public_key(text.encode("ascii"))
+        if not isinstance(key, Ed25519PublicKey):
+            raise ValueError("pinned key is not Ed25519")
+        return encode_public_key(key)
+    decode_public_key(text)  # validates
+    return text
+
+
+def read_lines(log_path: Path) -> list[str]:
+    """Non-empty JSONL lines. Splits on \\n only: str.splitlines() also breaks on U+2028/U+0085 inside values."""
+    return [line for line in log_path.read_text(encoding="utf-8").split("\n") if line.strip()]
+
+
+def verify_log(log_path: Path, expected_pubkey: str | None = None) -> VerifyResult:
+    """Verify the chain; a head/tail mismatch is re-checked once (a writer may be mid-append)."""
+    result = _verify_once(log_path, expected_pubkey)
+    if not result.ok and "head" in result.detail:
+        time.sleep(0.2)
+        result = _verify_once(log_path, expected_pubkey)
+    return result
+
+
+def _verify_once(log_path: Path, expected_pubkey: str | None) -> VerifyResult:
+    """Verify hash chain, Ed25519 signatures, sequence order, anchored head file and (optionally) pinned key."""
     if not log_path.exists():
         return VerifyResult(False, 0, 0, "truncated", f"audit log not found: {log_path}")
 
     try:
-        raw_lines = [line for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        raw_lines = read_lines(log_path)
     except (OSError, UnicodeDecodeError) as exc:
         return VerifyResult(False, 0, 0, "modified", f"cannot read audit log: {exc}")
 
@@ -80,6 +116,14 @@ def verify_log(log_path: Path) -> VerifyResult:
         public_key = decode_public_key(pub_b64)
     except ValueError as exc:
         return VerifyResult(False, len(records), 0, "modified", f"invalid Ed25519 public_key in genesis: {exc}")
+    if expected_pubkey is not None and pub_b64 != expected_pubkey:
+        return VerifyResult(
+            False,
+            len(records),
+            0,
+            "key mismatch",
+            f"genesis key {key_fingerprint(pub_b64)} is not the pinned key {key_fingerprint(expected_pubkey)}",
+        )
 
     expected_genesis_hash = compute_record_hash(genesis, GENESIS_PREV_HASH)
     if genesis.get("hash") != expected_genesis_hash:
@@ -165,8 +209,11 @@ def verify_log(log_path: Path) -> VerifyResult:
     return VerifyResult(True, len(records))
 
 
+_ECS_TYPE_BY_ACTION = {"read": "access", "write": "change", "egress": "connection"}
+
+
 def to_ecs_record(record: dict[str, Any]) -> dict[str, Any]:
-    """Convert an audit JSONL record to an ECS-compliant event object retaining broker fields."""
+    """Convert an audit record to an ECS event; the raw broker record is kept under `zetru`."""
     decision = str(record.get("decision", ""))
     executed = record.get("executed")
     if decision in ("ALLOW", "MONITOR") and executed is not False:
@@ -178,34 +225,42 @@ def to_ecs_record(record: dict[str, Any]) -> dict[str, Any]:
 
     policy_ids = record.get("policy_ids") or []
     rule_name = ",".join(str(p) for p in policy_ids) if policy_ids else decision
-    ecs_event: dict[str, Any] = {
+    allowed = "allowed" if outcome == "success" else "denied"
+    return {
         "@timestamp": record.get("ts", ""),
         "ecs": {"version": "8.11"},
         "event": {
             "kind": "event",
-            "category": ["process"],
-            "type": [str(record.get("action") or record.get("type") or "info")],
+            "category": ["intrusion_detection"],
+            "type": [allowed, _ECS_TYPE_BY_ACTION.get(str(record.get("action")), "info")],
             "action": str(record.get("tool") or record.get("type") or "tool_call"),
             "outcome": outcome,
         },
         "user": {"name": str(record.get("agent", "unverified"))},
         "rule": {"name": rule_name},
         "message": str(record.get("reason", "")),
+        "zetru": dict(record),
     }
-    for key, val in record.items():
-        if key not in ecs_event:
-            ecs_event[key] = val
-    return ecs_event
 
 
 def _read_records(log_path: Path) -> list[dict[str, Any]]:
-    return [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [json.loads(line) for line in read_lines(log_path)]
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
-    result = verify_log(Path(args.log))
+    try:
+        pinned = load_pinned_pubkey(args.pubkey)
+    except (OSError, ValueError) as exc:
+        print(f"FAIL: cannot load pinned public key: {exc}")
+        return 1
+    result = verify_log(Path(args.log), pinned)
     if result.ok:
-        print(f"OK: {args.log} intact ({result.records} records verified)")
+        pin_note = (
+            f"key {key_fingerprint(pinned)} pinned"
+            if pinned
+            else "WARNING: signing key not pinned; pass --pubkey to detect a re-keyed forgery"
+        )
+        print(f"OK: {args.log} intact ({result.records} records verified; {pin_note})")
         return 0
     print(f"FAIL: first bad seq={result.bad_seq} reason={result.reason} ({result.detail})")
     return 1
@@ -218,11 +273,11 @@ def _cmd_export(args: argparse.Namespace) -> int:
         return 1
     ecs_records = [to_ecs_record(r) for r in _read_records(log_path)]
     if args.format == "ndjson":
-        text = "\n".join(json.dumps(r, separators=(",", ":"), ensure_ascii=False, default=str) for r in ecs_records)
+        text = "\n".join(json.dumps(r, separators=(",", ":"), ensure_ascii=True, default=str) for r in ecs_records)
         if text:
             text += "\n"
     else:
-        text = json.dumps(ecs_records, indent=2, ensure_ascii=False, default=str) + "\n"
+        text = json.dumps(ecs_records, indent=2, ensure_ascii=True, default=str) + "\n"
 
     if args.out:
         Path(args.out).write_text(text, encoding="utf-8")
@@ -278,6 +333,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_verify = sub.add_parser("verify", help="Verify hash chain, Ed25519 signatures, and head anchor.")
     p_verify.add_argument("log", help="Path to audit JSONL file")
+    p_verify.add_argument(
+        "--pubkey",
+        default=None,
+        help="Pinned Ed25519 public key (.pub/PEM file or base64); default $SENTINEL_AUDIT_PUBKEY. "
+        "The broker writes it to .sentinel/keys/audit_signing_key.pub; keep a copy off-box.",
+    )
     p_verify.set_defaults(func=_cmd_verify)
 
     p_export = sub.add_parser("export", help="Export audit log in SIEM-ready ECS format.")

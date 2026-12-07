@@ -43,8 +43,14 @@ def evaluate(call: Any, policy: dict[str, Any]) -> Verdict:
     )
 
 
+MAX_SCAN_CHARS = 256 * 1024
+
+
 def inspect_output(call: Any, output: str, policy: dict[str, Any]) -> tuple[str, str | None]:
     """Inspect a tool's output for injections, update DLP/taint/egress state, and wrap suspicious spans."""
+    # Bound scan cost: what we cannot scan, we do not pass on.
+    withheld = max(0, len(output) - MAX_SCAN_CHARS)
+    output = output[:MAX_SCAN_CHARS]
     resource_info = resolve_resource_info(call, policy)
     scan = scan_output(output, policy)
 
@@ -52,12 +58,15 @@ def inspect_output(call: Any, output: str, policy: dict[str, Any]) -> tuple[str,
     observe_executed_egress(call, policy)
     observe_output_provenance(call, output, resource_info, scan)
 
-    if not scan.suspicious:
-        return output, None
-
-    rewritten = wrap_suspicious_spans(output, scan.spans)
-    flag_reason = f"prompt injection signals detected in {call.tool} output: {', '.join(scan.signals)}"
-    return rewritten, flag_reason
+    notes: list[str] = []
+    rewritten = output
+    if scan.suspicious:
+        rewritten = wrap_suspicious_spans(output, scan.spans)
+        notes.append(f"prompt injection signals detected in {call.tool} output: {', '.join(scan.signals)}")
+    if withheld:
+        rewritten += f"\n[{withheld} characters withheld by broker: output exceeds the scan limit]"
+        notes.append(f"{call.tool} output truncated by {withheld} characters (scan limit)")
+    return rewritten, "; ".join(notes) or None
 
 
 __all__ = ["evaluate", "inspect_output"]

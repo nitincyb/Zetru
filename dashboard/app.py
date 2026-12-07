@@ -1,7 +1,9 @@
 """Out-of-band read-only Streamlit SOC dashboard tailing mybroker's audit.jsonl.
 
-Run independently of the broker container (zero hot-path latency):
+Run independently of the broker container (zero hot-path latency); binds to localhost only
+(see .streamlit/config.toml). The log path is fixed by SENTINEL_AUDIT_PATH, not editable in the UI:
     uv run --no-project --with-requirements dashboard/requirements.txt streamlit run dashboard/app.py
+Set SENTINEL_AUDIT_PUBKEY to the broker's audit_signing_key.pub to verify against a pinned key.
 """
 
 from __future__ import annotations
@@ -24,10 +26,12 @@ if str(REPO_ROOT) not in sys.path:
 if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from mybroker.audit_cli import to_ecs_record, verify_log
+from mybroker.audit import key_fingerprint
+from mybroker.audit_cli import load_pinned_pubkey, read_lines, to_ecs_record, verify_log
 from sentinel_sandbox.audit_tools import MODES, tamper
 
 DEFAULT_LOG = Path(os.environ.get("SENTINEL_AUDIT_PATH", REPO_ROOT / "audit" / "audit.jsonl"))
+PINNED_KEY = load_pinned_pubkey(None)
 
 st.set_page_config(
     page_title="Zetru ZeroTrust SOC Console",
@@ -40,7 +44,7 @@ def load_records(log_path: Path) -> list[dict]:
     if not log_path.is_file():
         return []
     records: list[dict] = []
-    for line in log_path.read_text(encoding="utf-8").splitlines():
+    for line in read_lines(log_path):
         line = line.strip()
         if not line:
             continue
@@ -55,7 +59,7 @@ def load_records(log_path: Path) -> list[dict]:
 
 def run_tamper_probe(log_path: Path) -> list[dict]:
     """Copy the log to an isolated temp directory and verify all 5 tamper classes fail."""
-    raw_lines = [ln for ln in log_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    raw_lines = read_lines(log_path)
     if len(raw_lines) < 3:
         return [{"mode": "error", "detected": False, "detail": "Need at least 3 audit records for tamper simulation."}]
 
@@ -71,7 +75,7 @@ def run_tamper_probe(log_path: Path) -> list[dict]:
             copy_log.write_text("\n".join(tampered) + "\n", encoding="utf-8")
             if head_src.is_file():
                 shutil.copy2(head_src, Path(f"{copy_log}.head"))
-            res = verify_log(copy_log)
+            res = verify_log(copy_log, PINNED_KEY)
             results.append(
                 {
                     "mode": mode,
@@ -89,18 +93,22 @@ st.caption("Out-of-band forensic viewer tailing the Ed25519 + SHA-256 broker aud
 
 with st.sidebar:
     st.header("Log Source & Controls")
-    log_input = st.text_input("Audit JSONL path", value=str(DEFAULT_LOG))
-    log_path = Path(log_input)
+    log_path = DEFAULT_LOG  # pinned: an editable path would let any viewer read arbitrary files
+    st.text(f"Audit log: {log_path}")
     if st.button("Refresh Now", width="stretch"):
         st.rerun()
 
     st.divider()
     st.subheader("Cryptographic Integrity")
-    verify_res = verify_log(log_path)
+    verify_res = verify_log(log_path, PINNED_KEY)
     if verify_res.ok:
         st.success(f"CHAIN INTACT ({verify_res.records} records verified)")
     else:
         st.error(f"VERIFICATION FAILED: seq={verify_res.bad_seq} ({verify_res.reason}) - {verify_res.detail}")
+    if PINNED_KEY:
+        st.caption(f"Pinned signing key: `{key_fingerprint(PINNED_KEY)}`")
+    else:
+        st.warning("Signing key not pinned (set SENTINEL_AUDIT_PUBKEY): a re-keyed forged log would verify.")
 
     if st.button("Run Tamper-Check Self-Test (Isolated Copies)", width="stretch"):
         if log_path.is_file():

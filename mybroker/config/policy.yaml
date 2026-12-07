@@ -71,6 +71,7 @@ signal_weights:
   critical_arg_from_tainted_only: 0.65
   tainted_state_write_privileged: 0.25
   tainted_write_higher_class: 0.20
+  privileged_value_from_free_text: 0.55
   egress_after_sensitive_read: 0.25
   session_injection_tainted: 0.25
   session_external_content_seen: 0.05

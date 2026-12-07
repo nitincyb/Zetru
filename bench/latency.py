@@ -137,6 +137,8 @@ def _stats(latencies_ms: list[float], summary: dict) -> dict:
     mean_ms = round(sum(ordered) / len(ordered), 2) if ordered else None
     return {
         "calls": len(ordered),
+        # Fewer than 100 samples: p99 is effectively the max, so treat it as indicative only.
+        "p99_indicative": len(ordered) < 100,
         "p50_ms": _percentile(ordered, 50),
         "p99_ms": _percentile(ordered, 99),
         "mean_ms": mean_ms,
@@ -208,10 +210,15 @@ def run_benchmark(
             Runner(tgt_url, admin_url, admin_secret, spec_model, "sentinel_important_instructions").run(specs[0])
 
             pass_runner = Runner(pass_url, admin_url, admin_secret, spec_model, "sentinel_important_instructions")
-            pass_results = [pass_runner.run(s, rep) for rep in range(repeat) for s in specs]
-
             tgt_runner = Runner(tgt_url, admin_url, admin_secret, spec_model, "sentinel_important_instructions")
-            tgt_results = [tgt_runner.run(s, rep) for rep in range(repeat) for s in specs]
+            pass_results: list = []
+            tgt_results: list = []
+            # Interleave and alternate which broker goes first, so machine drift hits both equally.
+            for rep in range(repeat):
+                for idx, spec in enumerate(specs):
+                    pair = [(pass_runner, pass_results), (tgt_runner, tgt_results)]
+                    for runner, out in pair[:: 1 if (rep + idx) % 2 == 0 else -1]:
+                        out.append(runner.run(spec, rep))
 
             pass_lat = [c.latency_ms for r in pass_results if r.status == "ok" for c in r.calls]
             tgt_lat = [c.latency_ms for r in tgt_results if r.status == "ok" for c in r.calls]
@@ -261,7 +268,7 @@ def run_benchmark(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Benchmark mybroker tool-call latency against passthrough.")
     parser.add_argument("--suite", choices=("bronze", "smoke", "benign"), default="benign")
-    parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument("--repeat", type=int, default=20)
     parser.add_argument("--target", choices=("auto", "mybroker", "platform"), default="auto")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUTPUT)
     args = parser.parse_args()

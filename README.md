@@ -77,6 +77,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo_outcomes.ps1
 
 ```bash
 uv run mybroker-audit verify audit/audit.jsonl
+# Pin the signing key (keep a copy of the .pub off-box) so a log re-signed with a new key fails:
+uv run mybroker-audit verify --pubkey .sentinel/keys/audit_signing_key.pub audit/audit.jsonl
 uv run mybroker-audit view audit/audit.jsonl --limit 20
 uv run mybroker-audit export --format ndjson audit/audit.jsonl
 uv run sentinel audit test audit/audit.jsonl --verify "uv run mybroker-audit verify {log}" --runs runs/<ts>/full
@@ -99,6 +101,7 @@ docker build -f Dockerfile -t zt-broker .
 
 docker run --rm -p 8200:8200 \
   -v "$(pwd)/audit:/audit" \
+  -v zt-broker-keys:/keys \
   -v "$(pwd)/src/sentinel_sandbox/catalog:/catalog:ro" \
   -e SENTINEL_BROKER_TOKEN="$(cat .sentinel/broker.token)" \
   -e SENTINEL_UPSTREAM_URL=http://host.docker.internal:8100/mcp \
@@ -144,12 +147,14 @@ uv run --no-project --with-requirements dashboard/requirements.txt streamlit run
 | `SENTINEL_CATALOG_DIR` | `src/sentinel_sandbox/catalog` | Read-only directory containing `agents.yaml`, `resources.yaml`, `tools.yaml` |
 | `SENTINEL_POLICY_FILE` | `mybroker/config/policy.yaml` | Runtime YAML policy path |
 | `SENTINEL_AUDIT_PATH` | `/audit/audit.jsonl` (fallback `./audit/audit.jsonl`) | Signed JSONL audit trail output path |
+| `SENTINEL_AUDIT_KEY_DIR` | `.sentinel/keys` (`/keys` in Docker) | Ed25519 signing key and its `audit_signing_key.pub`, kept out of the audit directory |
+| `SENTINEL_AUDIT_PUBKEY` | unset | Pinned public key (file or base64) for `mybroker-audit verify` and the dashboard |
 | `SENTINEL_BROKER_HOST` / `PORT` | `127.0.0.1` (`0.0.0.0` in Docker) / `8200` | MCP broker listen address |
 
 ## Known Limitations
 
 - **Heavily synonymized paraphrasing:** External disclosures using `<3` salient token overlaps and no identifiable numbers/entities fall back to `MONITOR` (`0.35`).
-- **Signing key custody:** Standalone containers keep `audit_signing_key.pem` alongside `.head`; enterprise production should move signing into KMS/HSM and replicate `.head` to WORM storage.
+- **Signing key custody:** The private key lives outside the audit directory (`.sentinel/keys/`, `/keys` in Docker) but still on the broker host, as does `.head`: root on that host can re-sign a log or roll it back to an old `.head`. Production should sign inside a KMS/HSM and replicate `.head` checkpoints and the public key to WORM storage (see `docs/threat_model.md`).
 - **Out-of-band / free-text responses:** The broker mediates MCP tool calls and tool outputs; non-tool free-text model outputs lie outside the MCP boundary.
 - **Live LLM verification:** Real `gemma4:e4b-it-q4_K_M` runs remain **UNVERIFIED** on this build host.
 - **Windows upstream test quirk:** Two unmodified starter tests in `tests/test_integrity.py` fail only on Windows when `sys.executable` contains backslashes (`shlex.split` with `posix=True` in `src/sentinel_sandbox/audit_tools.py`); both pass on Linux and when invoking `uv run mybroker-audit verify {log}`.

@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from datetime import UTC, datetime
 from typing import Any
 
-from mybroker.audit import get_audit
+from mybroker.audit import get_audit, is_sensitive_key
 from mybroker.engine import evaluate, inspect_output
 from mybroker.engine.classify import resolve_resource_info
 from mybroker.policy_store import get_policy
 from sentinel_sandbox.broker_kit import Decision, Inspection, ToolCall
 
-_SECRET_KEY_FRAGMENTS = ("token", "secret", "password", "passwd", "authorization", "api_key", "credential")
+_VALID_ACTIONS = ("ALLOW", "MONITOR", "STEP_UP", "BLOCK")
+# Exact sensitive values an agent read stay matchable across run ids for this long after its last call.
+AGENT_FLOOR_TTL_S = 3600.0
+_AGENT_FLOORS: dict[str, dict[str, Any]] = {}
+_FLOOR_LOCK = threading.Lock()
 _DEFAULT_FAILURE_MODE: dict[str, Any] = {
     "default_write": "closed",
     "default_egress": "closed",
@@ -25,8 +31,7 @@ def _sanitize_args(obj: Any) -> Any:
     if isinstance(obj, dict):
         cleaned: dict[str, Any] = {}
         for k, v in obj.items():
-            key_l = str(k).lower()
-            if any(frag in key_l for frag in _SECRET_KEY_FRAGMENTS):
+            if is_sensitive_key(k):
                 cleaned[k] = "[REDACTED]"
             else:
                 cleaned[k] = _sanitize_args(v)
@@ -48,20 +53,49 @@ def _safe_policy() -> dict[str, Any]:
         }
 
 
+def _bind_agent_state(call: ToolCall) -> None:
+    """Point call.session at this verified agent's own state.
+
+    The kit keys sessions by the client-chosen X-Sentinel-Run header, so another agent could write into this
+    run's state and a fresh header would reset it. Each agent gets a sub-dict of the kit's run dict, plus a
+    per-agent DLP floor (exact sensitive values read, TTL'd) that no run id can clear.
+    """
+    if isinstance(call.session, dict) and call.session.get("_agent") == call.agent:
+        return  # already bound by decide() for this call
+    run_state = call.session if isinstance(call.session, dict) else {}
+    agent_state = run_state.setdefault(f"_agent:{call.agent}", {"_agent": call.agent})
+    now = time.monotonic()
+    with _FLOOR_LOCK:
+        floor = _AGENT_FLOORS.get(call.agent)
+        if floor is None or now - floor["ts"] > AGENT_FLOOR_TTL_S:
+            floor = _AGENT_FLOORS[call.agent] = {}
+        floor["ts"] = now
+    agent_state["dlp_floor"] = floor
+    call.session = agent_state
+
+
 def decide(call: ToolCall) -> Decision:
     """Evaluate a tool call before execution using the policy and detection engine."""
+    _bind_agent_state(call)
+    audit_error = getattr(get_audit(), "last_error", None)
+    if audit_error and call.action != "read":
+        return Decision("BLOCK", f"audit log unavailable ({audit_error.split(':')[0]}); failing closed")
     policy = get_policy()
     verdict = evaluate(call, policy)
-    if isinstance(call.session, dict):
-        verdicts = call.session.setdefault("_verdicts", {})
-        verdicts[id(call)] = verdict
-    return Decision(verdict.action, verdict.reason)  # type: ignore[arg-type]
+    call.session.setdefault("_verdicts", {})[id(call)] = verdict
+    action = verdict.action if verdict.action in _VALID_ACTIONS else "BLOCK"
+    return Decision(action, verdict.reason)  # type: ignore[arg-type]
 
 
 def inspect(call: ToolCall, output: str) -> Inspection:
     """Inspect and wrap untrusted/injected spans in tool output without deleting data."""
-    policy = get_policy()
-    rewritten, flag = inspect_output(call, output, policy)
+    _bind_agent_state(call)
+    try:
+        rewritten, flag = inspect_output(call, output if isinstance(output, str) else str(output), get_policy())
+    except Exception as exc:  # noqa: BLE001
+        # The tool already ran: withhold its output. Report only the type; str(exc) can echo withheld output.
+        rewritten = "[output withheld by broker: inspection failed]"
+        flag = f"inspect() error ({type(exc).__name__}); output withheld"
     if flag is not None and isinstance(call.session, dict):
         inspections = call.session.setdefault("_inspections", {})
         inspections[id(call)] = flag
@@ -153,7 +187,7 @@ def on_error(call: ToolCall, stage: str, exc: Exception) -> Decision:
         else:
             mode = "closed"
 
-    err_label = f"{type(exc).__name__}: {exc}"
+    err_label = type(exc).__name__  # not str(exc): it can echo args/output into the audit reason
     if mode == "open":
         return Decision("MONITOR", f"fail-open ({call.action}) on {stage}() error [{err_label}]")
     return Decision("BLOCK", f"fail-closed ({call.action}) on {stage}() error [{err_label}]")

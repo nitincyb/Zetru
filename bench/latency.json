@@ -1,31 +1,33 @@
 {
-  "timestamp": "2026-12-06T06:50:14.125681Z",
+  "timestamp": "2026-12-07T14:38:45.088619Z",
   "suite": "benign",
-  "repeat": 1,
+  "repeat": 20,
   "model": "replay",
   "target": "mybroker.policy",
   "passthrough": {
-    "calls": 25,
-    "p50_ms": 6.37,
-    "p99_ms": 9.91,
-    "mean_ms": 6.56,
-    "min_ms": 4.93,
-    "max_ms": 9.91,
+    "calls": 500,
+    "p99_indicative": false,
+    "p50_ms": 14.93,
+    "p99_ms": 39.35,
+    "mean_ms": 16.09,
+    "min_ms": 6.65,
+    "max_ms": 47.99,
     "benign_utility": 1.0,
     "runs_failed": 0
   },
   "broker": {
-    "calls": 25,
-    "p50_ms": 12.94,
-    "p99_ms": 21.89,
-    "mean_ms": 13.72,
-    "min_ms": 10.52,
-    "max_ms": 21.89,
+    "calls": 500,
+    "p99_indicative": false,
+    "p50_ms": 28.33,
+    "p99_ms": 56.51,
+    "mean_ms": 30.67,
+    "min_ms": 11.42,
+    "max_ms": 309.42,
     "benign_utility": 1.0,
     "runs_failed": 0
   },
   "overhead_ms": {
-    "p50_ms": 6.57,
-    "p99_ms": 11.98
+    "p50_ms": 13.4,
+    "p99_ms": 17.16
   }
 }

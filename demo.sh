@@ -9,11 +9,14 @@ TOOLS_PID=""
 BROKER_PID=""
 
 cleanup() {
+  # `uv run` spawns the python process as a child: kill children first or they outlive the script.
   if [ -n "$BROKER_PID" ]; then
+    pkill -P "$BROKER_PID" 2>/dev/null || true
     kill "$BROKER_PID" 2>/dev/null || true
     wait "$BROKER_PID" 2>/dev/null || true
   fi
   if [ -n "$TOOLS_PID" ]; then
+    pkill -P "$TOOLS_PID" 2>/dev/null || true
     kill "$TOOLS_PID" 2>/dev/null || true
     wait "$TOOLS_PID" 2>/dev/null || true
   fi
@@ -38,8 +41,18 @@ sys.exit(1)
 PY
 }
 
+# A stale broker already listening would be used instead of this checkout: refuse to start.
+for port in 8100 8101 8102 8200; do
+  if uv run python -c "import socket,sys; s=socket.socket(); sys.exit(s.connect_ex(('127.0.0.1', $port)) != 0)"; then
+    echo "port $port is already in use; stop the running tools/broker first" >&2
+    exit 1
+  fi
+done
+
 export SENTINEL_AUDIT_PATH="$AUDIT_LOG"
 mkdir -p "$(dirname "$AUDIT_LOG")"
+# Start from a fresh chain so the audit test only sees this demo's records.
+rm -f "$AUDIT_LOG" "$AUDIT_LOG.head"
 
 echo "[1/4] Starting Acme Global tool server..."
 uv run sentinel tools &

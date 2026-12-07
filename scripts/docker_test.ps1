@@ -78,7 +78,7 @@ try {
             exit 1
         }
         try {
-            $resp = Invoke-WebRequest -Uri "http://127.0.0.1:8200/mcp" -Method Get -TimeoutSec 2 -ErrorAction Stop
+            $resp = Invoke-WebRequest -Uri "http://127.0.0.1:8200/mcp" -Method Get -TimeoutSec 2 -UseBasicParsing -ErrorAction Stop
             break
         } catch {
             if ($_.Exception.Response) { break }

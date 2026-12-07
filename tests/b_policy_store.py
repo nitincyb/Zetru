@@ -119,6 +119,7 @@ def test_policy_load_unchanged_and_valid_reload(tmp_path: Path, monkeypatch):
         lambda p: p["thresholds"].__setitem__("monitor", 0.9),
         lambda p: p["agents"]["finance"].__setitem__("max_read_classification", "Secret"),
         lambda p: p.__setitem__("admin_policy_patterns", ["[unclosed"]),
+        lambda p: p.__setitem__("admin_policy_patterns", []),
         lambda p: p["failure_mode"].__setitem__("default_write", "open_wrong"),
         lambda p: p["hard_rules"].__setitem__("forbid_audit_deletion", "yes"),
     ],
@@ -213,3 +214,18 @@ def test_policy_detects_same_mtime_and_same_size_edit(tmp_path: Path, monkeypatc
     assert len(reloads) == 2
     assert reloads[-1]["status"] == "applied"
     assert audit_cli.verify_log(audit_path).ok
+
+
+def test_policy_read_error_keeps_previous_policy(tmp_path: Path, monkeypatch):
+    """#16: a read failure after a successful stat (e.g. file locked mid-write) keeps the last good policy."""
+    policy_path = tmp_path / "policy.yaml"
+    monkeypatch.setenv("SENTINEL_POLICY_FILE", str(policy_path))
+    monkeypatch.setenv("SENTINEL_AUDIT_PATH", str(tmp_path / "audit.jsonl"))
+    policy_path.write_text(yaml.safe_dump(_valid_policy(), sort_keys=False), encoding="utf-8")
+    first = get_policy()
+
+    def locked(self):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(Path, "read_bytes", locked)
+    assert get_policy() is first
