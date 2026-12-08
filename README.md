@@ -613,7 +613,7 @@ tool server's broker-token authentication.
 
 ## Credits and license
 
-Zetru (`mybroker/` and its extensions) is built by **Team Zetru: Nitin Mali, Aasutosh Dubey and Sneha Maity**.
+Zetru (`mybroker/` and its extensions) is built by **Team Zetru: Nitin Mali, Aasutosh Dubey, Sneha Maity and Akshit Agarwal**.
 
 It runs on the **Sentinel Sandbox** by Zscaler, Inc. (Techfest 2026-27, IIT Bombay), which is built on
 **AgentDojo** by Debenedetti et al., ETH Zurich. Both are MIT licensed; see [`NOTICE`](NOTICE).
