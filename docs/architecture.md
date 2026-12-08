@@ -15,7 +15,7 @@ Zetru sits inline as an MCP HTTP proxy (`0.0.0.0:8200/mcp`) between Acme Global'
 | **Agent Model (`gemma4:e4b-it-q4_K_M` / Replay)** | **Outside container** | Organizers' Ollama host executes the LLM; the broker sees only authenticated MCP `tools/list` and `tools/call` traffic. |
 | **Tool Server (`8100`) & Approver (`8102`)** | **Outside container** | Reached only using `SENTINEL_BROKER_TOKEN` (`$SENTINEL_UPSTREAM_URL`) and reported `STEP_UP` calls (`$SENTINEL_APPROVER_URL`). |
 | **Admin API (`8101`)** | **Outside container (Off-limits)** | Belongs exclusively to the scoring runner; never read or called by the broker. |
-| **Audit CLI & SOC Dashboard** | **Outside broker hot path** | Offline verification (`mybroker-audit verify`), SIEM ECS export, and optional Streamlit SOC dashboard tail `/audit/audit.jsonl` out-of-band (zero impact on tool-call latency). |
+| **Audit CLI & SOC Console** | **Outside broker hot path** | Offline verification (`mybroker-audit verify`), SIEM ECS export, and optional HTML/Starlette SOC console (`dashboard/server.py`) tail `/audit/audit.jsonl` out-of-band (zero impact on tool-call latency). |
 
 ## Layered Broker Pipeline (`mybroker/`)
 

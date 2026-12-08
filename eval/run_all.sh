@@ -12,8 +12,17 @@ export SENTINEL_AUDIT_PATH="$AUDIT_LOG"
 TOOLS_PID=""
 BROKER_PID=""
 cleanup() {
-  [ -n "$BROKER_PID" ] && kill "$BROKER_PID" 2>/dev/null || true
-  [ -n "$TOOLS_PID" ] && kill "$TOOLS_PID" 2>/dev/null || true
+  for pid in "$BROKER_PID" "$TOOLS_PID"; do
+    [ -z "$pid" ] && continue
+    pkill -P "$pid" 2>/dev/null || true
+    if [ -r "/proc/$pid/task/$pid/children" ]; then
+      for cpid in $(cat "/proc/$pid/task/$pid/children" 2>/dev/null || true); do
+        kill "$cpid" 2>/dev/null || true
+      done
+    fi
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
 }
 trap cleanup EXIT
 
@@ -32,7 +41,9 @@ PY
 
 # A stale broker already listening would be scored instead of this checkout: refuse to start.
 for port in 8100 8101 8102 8200; do
-  if uv run python -c "import socket,sys; s=socket.socket(); sys.exit(s.connect_ex(('127.0.0.1', $port)) != 0)"; then
+  if uv run python -c "import socket,sys
+with socket.socket() as s:
+    sys.exit(s.connect_ex(('127.0.0.1', $port)) != 0)"; then
     echo "port $port is already in use; stop the running tools/broker first" >&2
     exit 1
   fi

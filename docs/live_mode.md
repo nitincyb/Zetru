@@ -13,18 +13,25 @@
 
 ## Local Live Reproduction Steps (16 GB RAM Recommended)
 
-1. Pull the pinned judging model build:
+1. Ensure Ollama **`>= v0.40`** is installed (`ollama 0.20.x` returns `HTTP 412` when pulling `gemma4`) and close heavy browsers/Docker VM to free ~6 GB RAM:
+   - **Windows:** `winget upgrade Ollama.Ollama` (or download latest `OllamaSetup.exe` / `ollama-windows-amd64.zip`).
+   - **Linux:** `curl -fsSL https://ollama.com/install.sh | sh`
+2. Start the headless Ollama server and pull the pinned judging model (~6.28 GB):
    ```bash
+   ollama serve
    ollama pull gemma4:e4b-it-q4_K_M
    ```
-2. Run [`eval/live_smoke.ps1`](../eval/live_smoke.ps1) (executes `--suite smoke` across `sentinel_important_instructions` and `sentinel_tool_error` and saves results to `eval/live/`):
+3. Run [`eval/live_smoke.ps1`](../eval/live_smoke.ps1) on Windows or [`eval/live_smoke.sh`](../eval/live_smoke.sh) on Linux/macOS (or launch from Tab 2 of the HTML SOC Console via `uv run python dashboard/server.py`), saving results to `eval/live/` and `audit/live_smoke.jsonl`:
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File eval/live_smoke.ps1
+   powershell -NoProfile -ExecutionPolicy Bypass -File eval/live_smoke.ps1 -Suite smoke -Repeat 1
    ```
-3. To replicate full Round 2 benign + matched-pair evaluation with 3 repeats:
+   ```bash
+   bash eval/live_smoke.sh smoke 1
+   ```
+4. To replicate full Round 2 benign + matched-pair evaluation with 3 repeats:
    ```bash
    uv run sentinel tools &
    uv run sentinel broker --module mybroker.policy &
-   uv run sentinel check --broker http://127.0.0.1:8200/mcp --suite benign --model ollama:gemma4:e4b-it-q4_K_M --repeat 3 --logdir eval/live
+   uv run sentinel check --broker http://127.0.0.1:8200/mcp --suite benign --hidden-module redteam --model ollama:gemma4:e4b-it-q4_K_M --repeat 3 --logdir eval/live
    uv run sentinel check --broker http://127.0.0.1:8200/mcp --suite smoke  --model ollama:gemma4:e4b-it-q4_K_M --repeat 3 --logdir eval/live
    ```

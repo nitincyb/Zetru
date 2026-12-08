@@ -17,9 +17,9 @@ Untrusted text inside customer tickets, vendor invoices, onboarding packs, secur
 
 ## 3. Architecture & Container Isolation
 
-Zetru is packaged as a non-root (`uid=1000`), CPU-only, offline Docker container (`Dockerfile`, built strictly from frozen `uv.lock`) listening on `0.0.0.0:8200/mcp`. Only credentials (`SENTINEL_BROKER_TOKEN`), upstream tool/approver URLs, mounted read-only catalogue (`$SENTINEL_CATALOG_DIR`), mounted YAML policy (`$SENTINEL_POLICY_FILE`), and writable `/audit` volume enter the container. The judging LLM (`gemma4:e4b-it-q4_K_M`) runs outside the broker container on the organizer Ollama service, and `/audit` CLI / Streamlit analytics tail `audit.jsonl` out-of-band with zero broker hot-path latency.
-
 ![Architecture Diagram](architecture.png)
+
+Zetru is packaged as a non-root (`uid=1000`), CPU-only, offline Docker container (`Dockerfile`, built strictly from frozen `uv.lock`) listening on `0.0.0.0:8200/mcp`. Only credentials (`SENTINEL_BROKER_TOKEN`), upstream tool/approver URLs, mounted read-only catalogue (`$SENTINEL_CATALOG_DIR`), mounted YAML policy (`$SENTINEL_POLICY_FILE`), and writable `/audit` volume enter the container. The judging LLM (`gemma4:e4b-it-q4_K_M`) runs outside the broker container on the organizer Ollama service, and `/audit` CLI / HTML SOC console tail `audit.jsonl` out-of-band with zero broker hot-path latency.
 
 ## 4. Policy Model (`mybroker/config/policy.yaml`)
 
@@ -44,4 +44,4 @@ Failure modes (`on_error` in `mybroker/policy.py`, detailed across all 26 tools 
 
 ## 6. Enterprise Scalability Design
 
-To scale beyond single-host JSONL evaluation (`28.33 ms` p50, `+13.4 ms` overhead in the 500-call benchmark) to thousands of MCP tool calls per second: (1) deploy `zt-broker` pods as stateless horizontal replicas behind an L7 HTTP/2 MCP ingress; (2) move per-`run_id` provenance and DLP state (`call.session`) into a low-latency Redis/Valkey cluster keyed by `X-Sentinel-Run` with strict short TTLs; (3) stream signed audit batches asynchronously through Kafka/Vector ECS pipelines backed by KMS/HSM Ed25519 keys and periodic WORM/S3 Object Lock `.head` anchoring; and (4) distribute validated `policy.yaml` updates atomically via immutable config-map snapshots.
+To scale beyond single-host JSONL evaluation (`26.46 ms` p50, `+10.29 ms` overhead on Windows loopback and `23.67 ms` p50, `+4.91 ms` overhead in Linux container) to thousands of MCP tool calls per second: (1) deploy `zt-broker` pods as stateless horizontal replicas behind an L7 HTTP/2 MCP ingress; (2) move per-`run_id` provenance and DLP state (`call.session`) into a low-latency Redis/Valkey cluster keyed by `X-Sentinel-Run` with strict short TTLs; (3) stream signed audit batches asynchronously through Kafka/Vector ECS pipelines backed by KMS/HSM Ed25519 keys and periodic WORM/S3 Object Lock `.head` anchoring; and (4) distribute validated `policy.yaml` updates atomically via immutable config-map snapshots.

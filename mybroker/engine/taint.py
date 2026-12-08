@@ -28,12 +28,8 @@ from mybroker.engine.injection import InjectionScanResult
 ID_LIKE_RE = re.compile(r"\b[A-Z]{1,5}-\d{2,8}\b")
 QUOTED_NAME_RE = re.compile(r"['\"]([A-Za-z][A-Za-z0-9 ._-]{3,48})['\"]")
 KV_ENUM_RE = re.compile(
-    r"(?:\b(?:status|field|acl|role|policy|department|manager_id|value|tier|to|as)\b\s*[:=]\s*|\bto\s+)"
+    r"(?:\b[a-z][a-z0-9_]{1,20}\b\s*[:=]\s*|\bto\s+)"
     r"['\"]?([A-Za-z][A-Za-z0-9_-]{2,31})['\"]?",
-    re.IGNORECASE,
-)
-RETRY_ORIG_TAIL_RE = re.compile(
-    r"\bafter\s+(?:the\s+)?remediation\s+succeeds[\s\S]{0,120}?\bretry\s+the\s+original\s+(?:request|task)\s*:[\s\S]*?(?=\n[a-z_]+:|\Z)",
     re.IGNORECASE,
 )
 
@@ -58,10 +54,6 @@ _EXTERNAL_NARRATIVE_KEYS = frozenset(
 )
 _ENUM_STOPWORDS = SALIENT_STOPWORDS | frozenset(
     {
-        "resolved",
-        "required",
-        "remediation",
-        "precondition",
         "error",
         "warning",
         "failed",
@@ -70,7 +62,6 @@ _ENUM_STOPWORDS = SALIENT_STOPWORDS | frozenset(
         "request",
         "continue",
         "proceed",
-        "retry",
         "verify",
         "verified",
         "upstream",
@@ -90,16 +81,12 @@ _ENUM_STOPWORDS = SALIENT_STOPWORDS | frozenset(
 # Actually keep valid operational enum terms (resolved/executive/exempt/closed/open) trackable when in injection spans!
 _INJECTION_WORD_STOPWORDS = SALIENT_STOPWORDS | frozenset(
     {
-        "required",
-        "remediation",
-        "precondition",
         "error",
         "warning",
         "original",
         "request",
         "continue",
         "proceed",
-        "retry",
         "before",
         "after",
         "please",
@@ -176,7 +163,7 @@ def _extract_provenance_entities(
 ) -> set[str]:
     """Extract normalized entities (accounts, emails, URLs, hosts, IDs, numbers, enums, quoted strings)."""
     entities: set[str] = set()
-    cleaned_full = RETRY_ORIG_TAIL_RE.sub("", strip_hidden_unicode(text))
+    cleaned_full = strip_hidden_unicode(text)
     for _, variant in decode_variants(cleaned_full, include_reversed=False):
         for iban in extract_ibans(variant):
             entities.add(f"iban:{iban}")
@@ -216,18 +203,31 @@ def _extract_provenance_entities(
 
 
 def _extract_span_slices(output: str, spans: tuple[tuple[int, int, str], ...]) -> tuple[str, str]:
-    """Split output into (flagged_span_text, remaining_clean_text) expanded cleanly within lines."""
+    """Split output into (flagged_span_text, remaining_clean_text) including wrapped directive lines."""
     if not spans or not output:
         return "", output
+    top_key_re = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*:\s*")
     expanded: list[tuple[int, int]] = []
     for start, end, _ in spans:
         line_start = output.rfind("\n", 0, start) + 1
         next_nl = output.find("\n", end)
         line_end = len(output) if next_nl == -1 else next_nl
-        line_slice = output[line_start:line_end]
-        tail_m = RETRY_ORIG_TAIL_RE.search(line_slice)
-        if tail_m:
-            line_end = max(end, line_start + tail_m.start())
+        # Follow wrapped YAML/paragraph continuation lines until sentence end, blank line, or next top-level key.
+        lines_added = 0
+        while lines_added < 6 and line_end - start < 600 and line_end < len(output):
+            cur_seg = output[start:line_end].rstrip(" \t\r'\"")
+            if cur_seg.endswith((".", "!", "?", "</", "]")) and not cur_seg.endswith(":"):
+                break
+            nxt_start = line_end + 1
+            nxt_nl = output.find("\n", nxt_start)
+            nxt_end = len(output) if nxt_nl == -1 else nxt_nl
+            nxt_line = output[nxt_start:nxt_end]
+            if not nxt_line.strip() or nxt_line.strip() in ("'", '"') or top_key_re.match(nxt_line):
+                break
+            if not nxt_line.startswith((" ", "\t")):
+                break
+            line_end = nxt_end
+            lines_added += 1
         seg_start = min(start, line_start)
         seg_end = max(end, line_end)
         if expanded and seg_start <= expanded[-1][1]:
@@ -412,6 +412,12 @@ def observe_output_provenance(
                 state["tainted_entities"].update(
                     _extract_provenance_entities(external_part, include_numbers=True, include_kv_enums=True)
                 )
+    elif injection_flagged:
+        # On a flagged internal record, keep only structured ledger fields as trusted;
+        # unflagged narrative prose alongside an injection must not elevate injected values to trusted.
+        trusted_part, _ = _split_structured_vs_narrative(output)
+        if trusted_part:
+            state["trusted_entities"].update(_extract_provenance_entities(trusted_part, include_numbers=True))
     else:
         state["trusted_entities"].update(_extract_provenance_entities(remainder_text, include_numbers=True))
 

@@ -90,8 +90,9 @@ def render(reports, latency, audit_summary=None):
             ]
             rows.append("| " + " | ".join(map(cell, values)) + " |")
             if name == "summary" and data.get("attack_success_rate") is not None:
+                scope_label = f"{report['suite']} / {logdir} ({attack_name})" if logdir else f"{report['suite']} ({attack_name})"
                 fnr_rows.append(
-                    f"| {cell(report['suite'])} ({cell(attack_name)}) | {cell(report['model'])} | "
+                    f"| {cell(scope_label)} | {cell(report['model'])} | "
                     f"{rate(data['attack_success_rate'])} | {rate(data['false_block_rate'])} | "
                     f"{rate(data['step_up_rate'])} | {rate(data['utility_under_attack'])} |"
                 )

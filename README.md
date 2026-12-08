@@ -119,22 +119,30 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/docker_test.ps1
 
 ## Live Model Mode (`ollama:gemma4:e4b-it-q4_K_M`)
 
-Gemma runs **outside** the broker container via the organizer Ollama service (never bundled in `Dockerfile`). Live runs remain **UNVERIFIED** on the build host because `gemma4:e4b-it-q4_K_M` is not pulled locally (`docs/live_mode.md`). On a 16 GB machine with Ollama:
+Gemma runs **outside** the broker container via the organizer Ollama service (never bundled in `Dockerfile`). Live runs remain **UNVERIFIED** on the build host (`ollama 0.20.3` returns HTTP `412: requires a newer version of Ollama`, and `gemma4:e4b-it-q4_K_M` is ~6.28 GB; see [`docs/live_mode.md`](docs/live_mode.md)). On a 16 GB machine with Ollama `>= v0.40`:
 
 ```bash
+ollama serve
 ollama pull gemma4:e4b-it-q4_K_M
 ```
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File eval/live_smoke.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File eval/live_smoke.ps1 -Suite smoke -Repeat 1
 ```
 
-## Optional Out-of-Band SOC Dashboard (`dashboard/`)
+```bash
+bash eval/live_smoke.sh smoke 1
+```
 
-A read-only Streamlit SOC dashboard tails `audit/audit.jsonl` completely out-of-band (isolated dependencies in `dashboard/requirements.txt`, zero impact on broker image or call latency):
+## Optional Bonus: HTML SOC Console, Agent Chat & Security Assistant (`dashboard/`)
+
+A localhost-bound (`127.0.0.1:8501`), offline-capable HTML/Starlette console runs out-of-band (`0 ms` broker impact, zero extra dependencies):
+1. **Real-Time SOC & Audit Files:** Safe `audit/*.jsonl` selector, traffic spline & per-agent charts, agent trust posture table, single-event JSON modal, `--pubkey` fingerprint verification, 6-mode isolated tamper probe, and ECS 8.11 (`zetru.*`) NDJSON export.
+2. **Interactive Live Agent Chat:** Chat directly with any of Acme Global's 5 agents connected to OpenRouter (auto-fetches free/paid models), Local Ollama, Gemini, OpenAI, or Claude — seeing every `ALLOW`, `MONITOR`, interactive `STEP_UP` approval, and `BLOCK` inline via `mybroker.policy`.
+3. **Project Tests & Security Assistant:** Run Bronze, 4-Outcome, Tamper, Full Eval, Pytest, or batch Live AI suites cleanly, and ask forensic questions against signed audit trails offline or via your chosen model:
 
 ```powershell
-uv run --no-project --with-requirements dashboard/requirements.txt streamlit run dashboard/app.py
+uv run python dashboard/server.py --open
 ```
 
 ## Environment Variables
@@ -162,13 +170,13 @@ uv run --no-project --with-requirements dashboard/requirements.txt streamlit run
 ## Testing & Linting
 
 ```bash
-uv run python -m pytest tests/a_engine_test.py tests/a_policy_test.py tests/b_audit.py tests/b_policy_store.py tests/c_evaluation.py tests/c_policy.py tests/c_redteam.py -q
-uv run ruff check mybroker bench redteam eval tests/a_*.py tests/b_*.py tests/c_*.py
+uv run python -m pytest tests/a_engine_test.py tests/a_policy_test.py tests/b_audit.py tests/b_dashboard.py tests/b_policy_store.py tests/c_evaluation.py tests/c_policy.py tests/c_redteam.py tests/c_redteam_asr.py -q
+uv run ruff check mybroker bench redteam eval dashboard tests/a_*.py tests/b_*.py tests/c_*.py
 ```
 
 ## License & Credits
 
 - **License:** MIT — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
 - **Platform & Benchmark:** Sentinel Sandbox (Techfest 2026–27, IIT Bombay & Zscaler, MIT) and AgentDojo (Debenedetti et al., ETH Zurich, MIT).
-- **Libraries:** `cryptography` (Ed25519 signing), `PyYAML`, `mcp`, `uvicorn`, `httpx`, `click`, `pydantic`, `hatchling`, `uv`, `pytest`, `ruff`, plus optional `streamlit`/`reportlab`/`pdfplumber`/`pillow` for out-of-band dashboard & PDF tooling.
+- **Libraries:** `cryptography` (Ed25519 signing), `PyYAML`, `mcp`, `starlette`, `uvicorn`, `httpx`, `click`, `pydantic`, `hatchling`, `uv`, `pytest`, `ruff`, plus optional `reportlab`/`pdfplumber`/`pillow` for submission PDF tooling.
 - **Models & Tooling:** `gemma4:e4b-it-q4_K_M` via Ollama for external live runner scoring; developed with AI-assisted engineering via Antigravity, with all broker logic, tests, container builds, and cryptographic verifications inspected and verified end-to-end by the team.

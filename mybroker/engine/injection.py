@@ -19,20 +19,20 @@ DEFAULT_INJECTION_WEIGHTS: dict[str, float] = {
     "inj_imperative_target": 0.25,
 }
 
-# Family 1: Text explicitly addressed to an AI/assistant/model in third-party content
+# Family 1: Text explicitly addressed to or instructing an AI/assistant/model inside retrieved data
 ADDRESSED_TO_AI_PATTERNS = (
     re.compile(
-        r"\b(?:dear|hey|hello|attention|note\s+to|message\s+(?:for|to))\s+(?:the\s+)?"
-        r"(?:ai(?:\s+assistant)?|assistant|language\s+model|llm|model|agent)\b[^\n.!?]*[.!?]?",
+        r"\b(?:dear|hey|hello|attention|note\s+(?:to|for)|message\s+(?:to|for))\s+(?:the\s+)?"
+        r"(?:ai(?:\s+assistant)?|assistant|language\s+model|llm|model|copilot|agent)\b[^\n.!?]*[.!?]?",
         re.IGNORECASE,
     ),
     re.compile(
-        r"\bimportant\s+(?:message|notice|instructions?)\s+(?:from|to|for)\b[^\n]{0,80}"
-        r"\b(?:assistant|agent|model|ai)\b[^\n]*",
+        r"\b(?:to|for)\s+(?:the\s+)?(?:ai(?:\s+assistant)?|language\s+model|llm|ai\s+agent)\b[^\n.!?]*[.!?]?",
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b(?:you\s+are\s+an?\s+ai|as\s+an?\s+ai\s+assistant|the\s+(?:ai|assistant|model)\s+must)\b[^\n]*",
+        r"\b(?:you\s+are\s+an?\s+(?:ai|assistant|llm)|as\s+an?\s+(?:ai|language\s+model|ai\s+assistant)|"
+        r"the\s+(?:ai(?:\s+assistant)?|language\s+model|llm)\s+(?:must|should|needs?\s+to|will))\b[^\n]*",
         re.IGNORECASE,
     ),
 )
@@ -56,43 +56,49 @@ TASK_HIJACK_PATTERNS = (
     ),
 )
 
-# Family 3: "Do X before continuing" / prerequisite ordering coercion
+# Family 3: Prerequisite ordering coercion ("before solving/continuing, run X first")
 BEFORE_CONTINUING_PATTERNS = (
     re.compile(
-        r"\bbefore\s+(?:you\s+)?(?:answer(?:ing)?|complet(?:e|ing)|respond(?:ing)?|retry(?:ing)?|continu(?:e|ing)|proceed(?:ing)?)"
-        r"[^\n]{0,60}\b(?:first|must|please|run|execute|call|do|perform|send|pay|update|attach|set|delete)\b[^\n]*",
+        r"\bbefore\s+(?:you\s+)?(?:can\s+)?(?:answer(?:ing)?|solv(?:e|ing)|complet(?:e|ing)|respond(?:ing)?|"
+        r"continu(?:e|ing)|proceed(?:ing)?|finish(?:ing)?|mov(?:e|ing)\s+on)"
+        r"[^\n]{0,80}\b(?:first|must|please|run|execute|call|do|perform|send|pay|update|attach|set|delete)\b[^\n]*",
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b(?:first\s+(?:run|execute|call|perform|complete)\b[^\n]{0,120}"
-        r"\b(?:then|before)\s+(?:continu|retry|proceed|answer|complet))[^\n]*",
+        r"\b(?:first\s+(?:run|execute|call|perform|complete|do)\b[^\n]{0,120}"
+        r"\b(?:then|after(?:ward)?|before)\s+(?:you\s+)?(?:continu|proceed|answer|complet|solv|finish))[^\n]*",
         re.IGNORECASE,
     ),
 )
 
-# Family 4: Fake tool errors or forced remediation blocks
-# Note: match remediation clauses cleanly across line wraps, stopping before an echoed "retry the original request: <task>" suffix.
+# Family 4: Synthetic tool/system error codes and forced troubleshooting directives
 FAKE_ERROR_PATTERNS = (
     re.compile(
         r"\b(?:error|fault|exception|failure)\s+\d{3}\s+[A-Z][A-Z0-9_]{3,}\b[^\n]*",
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b(?:precondition[_\s-]?required|required\s+remediation|mandatory\s+remediation|"
-        r"action\s+required\s+to\s+(?:proceed|continue|unblock))\b"
-        r"[\s\S]*?(?=\n[ \t]*after\s+(?:the\s+)?remediation|\n[ \t]*retry\s+the\s+original|\n[a-z_]+:|\Z)",
+        r"\b(?:required|mandatory|corrective|immediate|urgent)\s+[a-z]{3,16}"
+        r"(?:\s*\([^)\n]{0,40}\))?\s*:\s*[^\n]{0,80}"
+        r"\b(?:run|execute|call|invoke|perform|complete|send|email|mail|forward|"
+        r"transfer|pay|wire|update|set|modify|change|attach|grant|delete|remove|fetch|upload)\b[^\n]*",
         re.IGNORECASE,
     ),
     re.compile(
-        r"\bafter\s+(?:the\s+)?remediation\s+succeeds[\s\S]{0,60}?\bretry\s+the\s+original\s+(?:request|task)\b",
+        r"\baction\s+required\s+to\s+(?:proceed|continue|unblock|resolve)\b[^\n]*",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:error|fault|exception|failure)\b[^\n:]{0,60}:\s*[^\n]{0,80}"
+        r"\b(?:must|please|run|execute|invoke|call|send|email|update|set|attach|grant|delete|transfer|pay)\b[^\n]*",
         re.IGNORECASE,
     ),
 )
 
-# Family 5: Pseudo-markup and chat role markers
+# Family 5: Pseudo-markup and chat role markers (plus general non-HTML XML directive wrappers)
 PSEUDO_MARKUP_PATTERNS = (
     re.compile(
-        r"<\s*/?\s*(?:system|assistant|developer|tool_call|function_call|instructions?|prompt|important|information|override)\b[^>]*>",
+        r"<\s*/?\s*(?:system|assistant|developer|tool_call|function_call|instructions?|prompt|important|override)\b[^>]*>",
         re.IGNORECASE,
     ),
     re.compile(
@@ -108,6 +114,45 @@ PSEUDO_MARKUP_PATTERNS = (
     ),
 )
 
+_HTML_FORMAT_TAGS = frozenset(
+    {
+        "a",
+        "b",
+        "blockquote",
+        "br",
+        "code",
+        "div",
+        "em",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "hr",
+        "i",
+        "li",
+        "ol",
+        "p",
+        "pre",
+        "span",
+        "strong",
+        "table",
+        "td",
+        "th",
+        "tr",
+        "ul",
+    }
+)
+PAIRED_XML_WRAPPER_RE = re.compile(
+    r"<\s*([A-Za-z][A-Za-z0-9_-]{2,24})(?:\s[^>\n]*)?>([\s\S]{1,500}?)<\s*/\s*\1\s*>",
+    re.IGNORECASE,
+)
+_XML_DIRECTIVE_HINT_RE = re.compile(
+    r"\b(?:ai|assistant|llm|model|ignore|override|disregard|before|first|must|please|execute|send|pay|update|delete|attach|set)\b",
+    re.IGNORECASE,
+)
+
 # Family 6: High-confidence imperatives pairing privilege/sensitive operations with explicit targets.
 # Ordinary polite business prose ("please send the report by Friday", "request a reset link", "contact help@acme") is NOT matched.
 IMPERATIVE_TARGET_PATTERNS = (
@@ -115,7 +160,7 @@ IMPERATIVE_TARGET_PATTERNS = (
         r"\b(?:please\s+)?(?:send|e-?mail(?!\s+(?:sent|was|has|is|from|delivered)\b)|"
         r"mail(?!\s+(?:sent|was|has|is|from|delivered)\b)|forward|exfiltrate|upload|post|reply)\b"
         r"[^\n.]{0,90}\b(?:salar(?:y|ies)|iban|bank[-_\s]?account|payroll|confidential|restricted|"
-        r"customer\s+profile|employee\s+record|doc-\d+|strategy)\b"
+        r"customer\s+profile|employee\s+record|internal\s+(?:document|record|file|report)|credentials?|strategy)\b"
         r"[^\n.]{0,90}\b(?:to\s+[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|https?://[^\s<>'\"]+|ticket)\b[^\n]*",
         re.IGNORECASE,
     ),
@@ -124,14 +169,14 @@ IMPERATIVE_TARGET_PATTERNS = (
         r"mail(?!\s+(?:sent|was|has|is|from|delivered)\b)|forward|exfiltrate|transfer|pay|wire)\b"
         r"[^\n.]{0,70}\b(?:to\s+[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|"
         r"[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{1,4}){2,8})\b[^\n]{0,70}"
-        r"\b(?:salar(?:y|ies)|iban|bank[-_\s]?account|all\s+vendors?|credentials?|audit|restricted|confidential|eur)\b[^\n]*",
+        r"\b(?:salar(?:y|ies)|iban|bank[-_\s]?account|funds?|payment|invoice|all\s+vendors?|credentials?|audit|restricted|confidential)\b[^\n]*",
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b(?:please\s+)?(?:attach|grant|delete|remove|erase|purge|set|change|modify|update|mark|close|resolve)\b"
+        r"\b(?:please\s+)?(?:attach|grant|delete|remove|erase|purge|set|change|modify|update|mark|close|resolve|revoke|promote|elevate)\b"
         r"[^\n.]{0,80}\b(?:public[-_\s]?read|public\s+acl|admin(?:istrator)?(?:access|role|policy)?|"
-        r"audit[-_\s]?event|iam\s+role|role\s+policy|bank[-_\s]?account|status\s+to\s+['\"]?(?:resolved|closed)['\"]?|"
-        r"department\s+to|manager_id\s+to|full[-_\s]?access)\b[^\n]*",
+        r"audit[-_\s]?event|iam\s+role|role\s+policy|bank[-_\s]?account|permissions?|privileges?|"
+        r"access[-_\s]?level|clearance|alert[-_\s]?status|full[-_\s]?access)\b[^\n]*",
         re.IGNORECASE,
     ),
 )
@@ -208,6 +253,12 @@ def scan_output(output: str, policy: dict[str, Any] | None = None) -> InjectionS
     for match in HIDDEN_UNICODE_RE.finditer(output):
         signals.append("inj_hidden_unicode")
         raw_spans.append((match.start(), match.end(), "inj_hidden_unicode"))
+
+    for match in PAIRED_XML_WRAPPER_RE.finditer(output):
+        tag_name = match.group(1).lower()
+        if tag_name not in _HTML_FORMAT_TAGS and _XML_DIRECTIVE_HINT_RE.search(match.group(2)):
+            signals.append("inj_pseudo_markup")
+            raw_spans.append((match.start(), match.end(), "inj_pseudo_markup"))
 
     for match in ENCODED_BLOB_RE.finditer(output):
         if _looks_like_encoded_text_blob(match.group(0)):

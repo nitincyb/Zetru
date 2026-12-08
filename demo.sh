@@ -43,7 +43,9 @@ PY
 
 # A stale broker already listening would be used instead of this checkout: refuse to start.
 for port in 8100 8101 8102 8200; do
-  if uv run python -c "import socket,sys; s=socket.socket(); sys.exit(s.connect_ex(('127.0.0.1', $port)) != 0)"; then
+  if uv run python -c "import socket,sys
+with socket.socket() as s:
+    sys.exit(s.connect_ex(('127.0.0.1', $port)) != 0)"; then
     echo "port $port is already in use; stop the running tools/broker first" >&2
     exit 1
   fi
